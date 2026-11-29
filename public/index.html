@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Consulta pública y verificable de Barcelona por barrio.">
+  <title>BCN Pulse · Barcelona por barrios</title>
+  <link rel="stylesheet" href="/public/styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="BCN Pulse, inicio"><span class="brand-mark">BCN</span><span>pulse</span></a>
+    <p class="public-badge">Consulta pública · sin registro</p>
+  </header>
+  <main>
+    <section class="hero">
+      <div>
+        <p class="eyebrow">Barcelona, a escala humana</p>
+        <h1>Explora tu <em>barrio</em></h1>
+        <p class="intro">Datos oficiales, claros y verificables. Empieza seleccionando uno de los 73 barrios de Barcelona.</p>
+      </div>
+      <div class="location-card">
+        <button id="locate" class="button button-dark">Usar mi ubicación</button>
+        <p id="location-note">Solo pediremos permiso al pulsar. No guardamos tu ubicación.</p>
+      </div>
+    </section>
+    <section class="workspace" aria-label="Mapa y selección de barrio">
+      <div class="map-panel">
+        <div class="map-header"><div><span class="eyebrow">Mapa de Barcelona</span><strong id="map-label">Selecciona un barrio</strong></div><span class="map-pin" aria-hidden="true">✦</span></div>
+        <div class="map" role="img" aria-label="Mapa de Barcelona con los límites oficiales de sus barrios"><svg id="barrio-map" viewBox="0 0 100 100" aria-hidden="true"></svg><span class="city-label">BARCELONA</span></div>
+        <p class="map-footnote">Vista centrada en Barcelona · Las geometrías de barrios están versionadas.</p>
+      </div>
+      <aside class="selector-panel">
+        <div class="section-heading"><div><span class="eyebrow">Tu consulta</span><h2>Elige un barrio</h2></div><span class="count">73</span></div>
+        <label for="barrio">Barrio</label>
+        <select id="barrio"><option value="">Selecciona un barrio...</option></select>
+        <p id="remembered" class="hint"></p>
+        <div class="layer-note"><span class="status-dot"></span><div><strong>Capas de datos</strong><p>Se activarán cuando elijas un barrio.</p></div></div>
+      </aside>
+    </section>
+    <section id="summary" class="summary" hidden>
+      <div class="summary-heading"><div><span class="eyebrow">Resumen de barrio</span><h2 id="selected-name"></h2><p id="selected-district"></p></div><span id="geometry-version" class="version"></span></div>
+      <div class="data-grid" id="data-grid"></div>
+    </section>
+  </main>
+  <footer><span>BCN Pulse</span><span>Datos oficiales · Sin interpolaciones</span></footer>
+  <script type="module" src="/public/app.js"></script>
+</body>
+</html>
