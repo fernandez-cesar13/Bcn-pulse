@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { barrios } from "../src/fixtures/barrios.js";
-import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createAirQualityLayerResult, createBicingLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, createTrafficLayerResult, normalizeTrafficFeed, filterTrafficObservationsByBarrio, TRAFFIC_STATES, normalizeWorksFeed, createWorksTracker, WORKS_IMPACTS, WORKS_STALE_AFTER_MS } from "../src/domain.js";
+import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createAirQualityLayerResult, createBicingLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, createTrafficLayerResult, normalizeTrafficFeed, filterTrafficObservationsByBarrio, TRAFFIC_STATES, normalizeWorksFeed, createWorksTracker, WORKS_IMPACTS, WORKS_STALE_AFTER_MS, createNeighborhoodSummary } from "../src/domain.js";
 
 test("expone exactamente los 73 barrios con geometría oficial versionada", () => {
   assert.equal(barrios.length, 73);
@@ -229,4 +229,60 @@ test("una fuente correcta sin obras se distingue de una falta técnica", () => {
   const result = normalizeWorksFeed({ publishedAt: "2026-01-02T10:00:00Z", data: [] }, Date.parse("2026-01-02T10:00:00Z"));
   assert.equal(result.status, DATA_STATUS.AVAILABLE);
   assert.deepEqual(result.observations, []);
+});
+
+test("el resumen agrega Bicing y distribuye los tramos de tráfico del barrio", () => {
+  const summary = createNeighborhoodSummary({
+    barrio: { id: "b-1", name: "Barrio Centro", district: "Distrito", geometry: { type: "Polygon", coordinates: [[[2, 41], [2.2, 41], [2.2, 41.2], [2, 41.2], [2, 41]]] } },
+    bicing: {
+      status: DATA_STATUS.AVAILABLE,
+      publishedAt: "2026-01-02T10:00:00Z",
+      observations: [
+        { stationId: "1", name: "Una", longitude: 2.1, latitude: 41.1, mechanicalBikes: 3, electricBikes: 2, docksAvailable: 4 },
+        { stationId: "2", name: "Dos", longitude: 2.15, latitude: 41.1, mechanicalBikes: 1, electricBikes: 0, docksAvailable: 6 }
+      ]
+    },
+    air: { status: DATA_STATUS.AVAILABLE, observations: [], publishedAt: null },
+    traffic: {
+      status: DATA_STATUS.AVAILABLE,
+      observations: [
+        { state: "fluido", geometry: { type: "LineString", coordinates: [[2.1, 41.1], [2.11, 41.11]] } },
+        { state: "denso", geometry: { type: "LineString", coordinates: [[2.1, 41.1], [2.11, 41.11]] } },
+        { state: "denso", geometry: { type: "LineString", coordinates: [[2.1, 41.1], [2.11, 41.11]] } },
+        { state: "cortado", geometry: { type: "LineString", coordinates: [[2.1, 41.1], [2.11, 41.11]] } }
+      ],
+      publishedAt: "2026-01-02T10:00:00Z"
+    },
+    works: { status: DATA_STATUS.AVAILABLE, observations: [], publishedAt: null }
+  });
+
+  assert.deepEqual({
+    stationCount: summary.bicing.stationCount,
+    mechanicalBikes: summary.bicing.mechanicalBikes,
+    electricBikes: summary.bicing.electricBikes,
+    bikes: summary.bicing.bikes,
+    docksAvailable: summary.bicing.docksAvailable
+  }, {
+    stationCount: 2, mechanicalBikes: 4, electricBikes: 2, bikes: 6, docksAvailable: 10
+  });
+  assert.deepEqual(summary.traffic.byState, { fluido: 1, denso: 2, congestionado: 0, cortado: 1 });
+  assert.equal(summary.traffic.total, 4);
+  assert.equal(summary.air.state, "empty");
+  assert.equal(summary.works.state, "empty");
+});
+
+test("el resumen diferencia datos no disponibles de una capa disponible sin elementos", () => {
+  const summary = createNeighborhoodSummary({
+    barrio: barrios[0],
+    bicing: { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null },
+    air: { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null },
+    traffic: { status: DATA_STATUS.AVAILABLE, observations: [], publishedAt: "2026-01-02T10:00:00Z" },
+    works: { status: DATA_STATUS.STALE, observations: [{ officialId: "obra", latitude: null, longitude: null }], publishedAt: "2026-01-01T10:00:00Z" }
+  });
+
+  assert.equal(summary.bicing.state, "unavailable");
+  assert.equal(summary.air.state, "unavailable");
+  assert.equal(summary.traffic.state, "empty");
+  assert.equal(summary.works.state, "stale");
+  assert.equal(summary.works.items[0].officialId, "obra");
 });

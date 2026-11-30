@@ -396,3 +396,40 @@ export function filterWorksObservationsByBarrio(result, barrio) {
       longitude === null || latitude === null || pointInBarrio([longitude, latitude], barrio))
   };
 }
+
+function summaryLayer(result, observations) {
+  const status = result?.status ?? DATA_STATUS.UNAVAILABLE;
+  return {
+    state: status === DATA_STATUS.UNAVAILABLE ? "unavailable" : status === DATA_STATUS.STALE ? "stale" : observations.length ? "available" : "empty",
+    status,
+    observations,
+    publishedAt: result?.publishedAt ?? null,
+    source: result?.source ?? null
+  };
+}
+
+export function createNeighborhoodSummary({ barrio, bicing, air, traffic, works }) {
+  const selected = {
+    bicing: filterBicingObservationsByBarrio(bicing, barrio).observations ?? [],
+    air: filterAirObservationsByBarrio(air, barrio).observations ?? [],
+    traffic: filterTrafficObservationsByBarrio(traffic, barrio).observations ?? [],
+    works: filterWorksObservationsByBarrio(works, barrio).observations ?? []
+  };
+  const trafficByState = Object.fromEntries(TRAFFIC_STATES.map((state) => [
+    state, selected.traffic.filter((observation) => observation.state === state).length
+  ]));
+  const bicingTotals = selected.bicing.reduce((totals, station) => ({
+    stationCount: totals.stationCount + 1,
+    mechanicalBikes: totals.mechanicalBikes + (Number(station.mechanicalBikes) || 0),
+    electricBikes: totals.electricBikes + (Number(station.electricBikes) || 0),
+    docksAvailable: totals.docksAvailable + (Number(station.docksAvailable) || 0)
+  }), { stationCount: 0, mechanicalBikes: 0, electricBikes: 0, docksAvailable: 0 });
+
+  return {
+    barrio: { id: barrio?.id ?? null, name: barrio?.name ?? null, district: barrio?.district ?? null },
+    bicing: { ...summaryLayer(bicing, selected.bicing), ...bicingTotals, bikes: bicingTotals.mechanicalBikes + bicingTotals.electricBikes },
+    air: { ...summaryLayer(air, selected.air), stations: selected.air },
+    traffic: { ...summaryLayer(traffic, selected.traffic), total: selected.traffic.length, byState: trafficByState },
+    works: { ...summaryLayer(works, selected.works), items: selected.works }
+  };
+}

@@ -1,5 +1,5 @@
 import { barrios } from "../src/fixtures/barrios.js";
-import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
+import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
 
 const store = createSelectionStore();
 const select = document.querySelector("#barrio");
@@ -14,6 +14,7 @@ let airResult = null;
 let trafficResult = null;
 let worksResult = null;
 let bicingTimer = null;
+const resultFor = (layer) => ({ bicing: bicingResult, air: airResult, traffic: trafficResult, works: worksResult }[layer]);
 
 for (const district of [...new Set(barrios.map((barrio) => barrio.district))]) {
   const group = document.createElement("optgroup");
@@ -64,13 +65,71 @@ function render(id, isRemembered = false) {
       if (layer === "air") renderAirMarkers(displayResult);
        if (layer === "traffic") renderTraffic(displayResult);
        if (layer === "works") renderWorks(displayResult);
-    });
+       renderSummaryCards(barrio);
+     });
+    return card;
+  }));
+}
+
+function layerStateLabel(layer) {
+  return { empty: "Sin elementos activos", unavailable: "Datos no disponibles", available: "Elementos activos", stale: "Datos desactualizados" }[layer] ?? layer;
+}
+
+function renderSummaryCards(barrio) {
+  const summaryData = createNeighborhoodSummary({
+    barrio, bicing: bicingResult, air: airResult, traffic: trafficResult, works: worksResult
+  });
+  document.querySelector("#data-grid").replaceChildren(...[
+    ["Bicing", "bicing", summaryData.bicing],
+    ["Calidad del aire", "air", summaryData.air],
+    ["Tráfico", "traffic", summaryData.traffic],
+    ["Obras activas", "works", summaryData.works]
+  ].map(([name, layer, data]) => {
+    const card = document.createElement("article");
+    card.className = `data-card ${data.status}`;
+    const icon = document.createElement("span");
+    icon.className = "data-icon";
+    icon.textContent = layer === "bicing" ? "🚲" : layer === "air" ? "◌" : layer === "traffic" ? "↝" : "⌂";
+    const content = document.createElement("div");
+    const heading = document.createElement("h3");
+    heading.textContent = name;
+    const state = document.createElement("p");
+    state.textContent = layerStateLabel(data.state);
+    content.append(heading, state);
+    if (data.state === "available" || data.state === "empty" || data.state === "stale") {
+      const detail = document.createElement("div");
+      detail.className = "summary-detail";
+      if (layer === "bicing") detail.textContent = data.state === "empty"
+        ? "No hay estaciones activas en este barrio."
+        : `${data.stationCount} estaciones (agregado) · ${data.bikes} bicicletas · ${data.docksAvailable} anclajes`;
+      if (layer === "traffic") detail.textContent = data.state === "empty"
+        ? "No hay tramos activos en este barrio."
+        : `${data.total} tramos · ${Object.entries(data.byState).map(([key, count]) => `${count} ${key}`).join(" · ")}`;
+      if (layer === "air") {
+        detail.textContent = data.state === "empty" ? "No hay estaciones relevantes." : data.stations
+          .map((station) => `${station.name}${station.isReference ? ` (${formatDistance(station.distanceKm)} fuera del barrio)` : ""}`)
+          .join(" · ");
+      }
+      if (layer === "works") detail.textContent = data.state === "empty" ? "No hay obras activas." : data.items
+        .map((work) => `${work.location ?? "Ubicación no publicada"} · ${work.description ?? "Descripción no publicada"} · Inicio: ${work.startDate ?? "no publicado"} · Fin: ${work.endDate ?? "no publicado"} · Afectación: ${work.impacts?.join(" y ") || "no publicada"}`)
+        .join(" · ");
+      if (data.state === "stale" && !data.observations.length) detail.textContent = "La fuente no confirma elementos activos actualmente.";
+      content.append(detail);
+    }
+    const published = document.createElement("small");
+    published.textContent = `${data.status === DATA_STATUS.STALE ? "⚠ Dato desactualizado · " : ""}Publicado: ${publishedLabel(data.publishedAt)}`;
+    content.append(published);
+    card.append(icon, content);
     return card;
   }));
 }
 
 function published(value) {
   return value === null || value === undefined || value === "" ? "No publicado" : value;
+}
+
+function publishedLabel(value) {
+  return value === null || value === undefined || value === "" ? "hora no disponible" : value;
 }
 
 function renderWorks(selectedResult) {
@@ -240,6 +299,35 @@ async function refreshBicing() {
   renderBicingMarkers(bicingResult, selected ? filterBicingObservationsByBarrio(bicingResult, barrios.find((barrio) => barrio.id === selected)) : bicingResult);
 }
 
+async function loadAllLayers() {
+  const requests = [
+    ["bicing", "/api/bicing"],
+    ["air", "/api/air"],
+    ["traffic", "/api/traffic"],
+    ["works", "/api/works"]
+  ];
+  await Promise.all(requests.map(async ([layer, url]) => {
+    if (resultFor(layer)) return;
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("Layer unavailable");
+      const result = await response.json();
+      if (layer === "bicing") bicingResult = result;
+      if (layer === "air") airResult = result;
+      if (layer === "traffic") trafficResult = result;
+      if (layer === "works") worksResult = result;
+    } catch {
+      const unavailable = { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null };
+      if (layer === "bicing") bicingResult = unavailable;
+      if (layer === "air") airResult = unavailable;
+      if (layer === "traffic") trafficResult = unavailable;
+      if (layer === "works") worksResult = unavailable;
+    }
+  }));
+  const selected = store.read();
+  if (selected) render(selected);
+}
+
 function drawOfficialMap() {
   const svg = document.querySelector("#barrio-map");
   const ringsFor = (geometry) => geometry.type === "Polygon" ? geometry.coordinates : geometry.coordinates.flat();
@@ -260,6 +348,7 @@ select.addEventListener("change", () => {
   if (!select.value) return;
   store.write(select.value);
   render(select.value);
+  loadAllLayers();
 });
 
 document.querySelector("#bicing-toggle").addEventListener("change", async (event) => {
@@ -302,4 +391,7 @@ document.querySelector("#locate").addEventListener("click", () => {
 });
 
 const previous = store.read();
-if (previous) render(previous, true);
+if (previous) {
+  render(previous, true);
+  loadAllLayers();
+}
