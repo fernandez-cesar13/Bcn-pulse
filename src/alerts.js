@@ -1,0 +1,218 @@
+import { createHash, randomUUID } from "node:crypto";
+import { barrios } from "./fixtures/barrios.js";
+
+export const ALERT_CONDITIONS = Object.freeze({
+  AIR_BAD: "air-bad",
+  WORKS_NEW: "works-new"
+});
+
+const DEFAULT_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
+const MADRID_TIME_ZONE = "Europe/Madrid";
+
+export function madridDay(value) {
+  const date = value instanceof Date ? value : new Date(value);
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: MADRID_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(date);
+  return `${parts.find((part) => part.type === "year").value}-${parts.find((part) => part.type === "month").value}-${parts.find((part) => part.type === "day").value}`;
+}
+
+function normalizeEmail(email) {
+  return String(email ?? "").trim().toLowerCase();
+}
+
+function emailKey(email) {
+  return createHash("sha256").update(normalizeEmail(email)).digest("hex");
+}
+
+function isBadAir(observation) {
+  return ["mala", "dolenta", "bad"].includes(String(observation.category ?? "").trim().toLowerCase());
+}
+
+function validateRequest({ email, barrioId, condition }) {
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normalizeEmail(email))) throw new Error("Invalid email");
+  if (!barrios.some((barrio) => barrio.id === barrioId)) throw new Error("Unknown barrio");
+  if (!Object.values(ALERT_CONDITIONS).includes(condition)) throw new Error("Unknown condition");
+}
+
+export function createAlertService({
+  now = () => new Date(),
+  sendEmail = async () => {},
+  appUrl = "http://localhost:4173",
+  verificationTtlMs = DEFAULT_VERIFICATION_TTL_MS
+} = {}) {
+  const subscribers = new Map();
+  const alerts = new Map();
+  const verificationTokens = new Map();
+  const bounceTokens = new Map();
+  const suppressions = new Set();
+  const workIdsByAlert = new Map();
+
+  const verificationUrl = (token) => `${appUrl}/api/alerts/verify?token=${encodeURIComponent(token)}`;
+  const unsubscribeUrl = (token) => `${appUrl}/api/alerts/unsubscribe?token=${encodeURIComponent(token)}`;
+  const allUnsubscribeUrl = (token) => `${appUrl}/api/alerts/unsubscribe-all?token=${encodeURIComponent(token)}`;
+
+  function alertFor(id) {
+    const alert = alerts.get(id);
+    if (!alert) throw new Error("Unknown alert");
+    return alert;
+  }
+
+  async function requestAlert(input) {
+    validateRequest(input);
+    const email = normalizeEmail(input.email);
+    const key = emailKey(email);
+    if (suppressions.has(key)) return { accepted: true };
+    const subscriber = subscribers.get(key) ?? { key, email, verified: false };
+    subscribers.set(key, subscriber);
+    const alreadyExists = [...alerts.values()].some((alert) =>
+      alert.subscriberKey === key && alert.barrioId === input.barrioId && alert.condition === input.condition
+    );
+    const pending = [...verificationTokens.values()].some((entry) =>
+      entry.subscriberKey === key && entry.barrioId === input.barrioId && entry.condition === input.condition
+    );
+    if (!alreadyExists && !pending) {
+      const token = randomUUID();
+      verificationTokens.set(token, {
+        subscriberKey: key, barrioId: input.barrioId, condition: input.condition,
+        expiresAt: new Date(now()).getTime() + verificationTtlMs
+      });
+      await sendEmail({
+        kind: "verification",
+        to: email,
+        verificationToken: token,
+        unsubscribeToken: null,
+        text: `Enlace para verificar tu Alerta: ${verificationUrl(token)}. Este enlace caduca.`
+      });
+    }
+    return { accepted: true };
+  }
+
+  function verifyEmail(token) {
+    const entry = verificationTokens.get(token);
+    verificationTokens.delete(token);
+    if (!entry || new Date(now()).getTime() >= entry.expiresAt) return { verified: false, reason: "invalid-token" };
+    const alert = {
+      id: randomUUID(),
+      subscriberKey: entry.subscriberKey,
+      barrioId: entry.barrioId,
+      condition: entry.condition,
+      status: "active",
+      lastSentDay: null,
+      airActive: false
+    };
+    const duplicate = [...alerts.values()].find((candidate) =>
+      candidate.subscriberKey === alert.subscriberKey && candidate.barrioId === alert.barrioId && candidate.condition === alert.condition
+    );
+    if (!duplicate) alerts.set(alert.id, alert);
+    const subscriber = subscribers.get(entry.subscriberKey);
+    subscriber.verified = true;
+    return { verified: true, alertCount: duplicate ? 0 : 1 };
+  }
+
+  function activeAlerts() {
+    return [...alerts.values()].filter((alert) => alert.status !== "deleted").map((alert) => ({ ...alert }));
+  }
+
+  async function evaluateAndNotify({ alertId, observations = [], barrio, publishedAt = null, source = null } = {}) {
+    const alert = alertFor(alertId);
+    if (alert.status !== "active") return false;
+    const currentDay = madridDay(now());
+    let detected = null;
+    if (alert.condition === ALERT_CONDITIONS.AIR_BAD) {
+      const active = observations.some(isBadAir);
+      if (active && !alert.airActive) detected = "Calidad del aire mala";
+      alert.airActive = active;
+    } else {
+      const seen = workIdsByAlert.get(alert.id) ?? new Set();
+      workIdsByAlert.set(alert.id, seen);
+      const newWork = observations.find((observation) => observation.officialId && !seen.has(String(observation.officialId)));
+      observations.forEach((observation) => {
+        if (observation.officialId) seen.add(String(observation.officialId));
+      });
+      if (newWork) detected = `Obra nueva: ${newWork.description ?? newWork.location ?? newWork.officialId}`;
+    }
+    if (!detected || alert.lastSentDay === currentDay) return false;
+    const subscriber = subscribers.get(alert.subscriberKey);
+    if (!subscriber) return false;
+    const unsubscribeToken = randomUUID();
+    const allToken = randomUUID();
+    subscriber.unsubscribeToken = unsubscribeToken;
+    subscriber.allUnsubscribeToken = allToken;
+    const text = [
+      `Barrio: ${barrio.name}`,
+      `Hecho detectado: ${detected}`,
+      `Hora publicada: ${publishedAt ?? "no publicada"}`,
+      `BCN Pulse: ${appUrl}`,
+      `Fuente canónica: ${source ?? "no publicada"}`,
+      `Baja de esta Alerta: ${unsubscribeUrl(unsubscribeToken)}`,
+      `Cancelar todas las Alertas: ${allUnsubscribeUrl(allToken)}`
+    ].join("\n");
+    await sendEmail({
+      kind: "alert", to: subscriber.email, alertId: alert.id, text, detected,
+      unsubscribeToken, allUnsubscribeToken: allToken
+    });
+    alert.lastSentDay = currentDay;
+    return true;
+  }
+
+  function unsubscribe(token) {
+    const subscriber = [...subscribers.values()].find((candidate) =>
+      candidate.unsubscribeToken === token || candidate.allUnsubscribeToken === token
+    );
+    if (!subscriber) return false;
+    for (const [id, alert] of alerts) {
+      if (alert.subscriberKey === subscriber.key) alerts.delete(id);
+    }
+    for (const [pendingToken, entry] of verificationTokens) {
+      if (entry.subscriberKey === subscriber.key) verificationTokens.delete(pendingToken);
+    }
+    subscribers.delete(subscriber.key);
+    suppressions.add(subscriber.key);
+    return true;
+  }
+
+  function unsubscribeAlert(token) {
+    const alert = [...alerts.values()].find((candidate) => {
+      const subscriber = subscribers.get(candidate.subscriberKey);
+      return subscriber?.unsubscribeToken === token;
+    });
+    if (!alert) return false;
+    alerts.delete(alert.id);
+    return true;
+  }
+
+  function recordPermanentBounce(alertId) {
+    const alert = alertFor(alertId);
+    alert.status = "paused";
+    return true;
+  }
+
+  function requestBounceReactivation(alertId) {
+    const alert = alertFor(alertId);
+    if (alert.status !== "paused") throw new Error("Alert is not paused");
+    const token = randomUUID();
+    bounceTokens.set(token, { alertId, expiresAt: new Date(now()).getTime() + verificationTtlMs });
+    return token;
+  }
+
+  function confirmBounceReactivation(token) {
+    const entry = bounceTokens.get(token);
+    bounceTokens.delete(token);
+    if (!entry || new Date(now()).getTime() >= entry.expiresAt) throw new Error("Invalid reactivation token");
+    const alert = alertFor(entry.alertId);
+    alert.status = "active";
+    return { ...alert };
+  }
+
+  return {
+    requestAlert, verifyEmail, evaluateAndNotify, activeAlerts, unsubscribe, unsubscribeAlert,
+    recordPermanentBounce, requestBounceReactivation, confirmBounceReactivation,
+    pendingVerificationTokens: () => [...verificationTokens.keys()],
+    unsubscribeToken: (alertId) => {
+      const alert = alertFor(alertId);
+      return subscribers.get(alert.subscriberKey)?.unsubscribeToken ?? null;
+    },
+    suppressionCount: () => suppressions.size
+  };
+}

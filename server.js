@@ -2,8 +2,9 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AIR_CANONICAL_SOURCE, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, WORKS_CANONICAL_SOURCE, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed, normalizeWorksFeed, createWorksTracker, createWorksLayerResult, createHistoricalStore, queryHistorical } from "./src/domain.js";
+import { AIR_CANONICAL_SOURCE, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, WORKS_CANONICAL_SOURCE, DATA_STATUS, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed, normalizeWorksFeed, createWorksTracker, createWorksLayerResult, createHistoricalStore, queryHistorical, filterAirObservationsByBarrio, filterWorksObservationsByBarrio } from "./src/domain.js";
 import { barrios } from "./src/fixtures/barrios.js";
+import { ALERT_CONDITIONS, createAlertService } from "./src/alerts.js";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
@@ -17,6 +18,76 @@ let lastTrafficResult = null;
 let lastWorksResult = null;
 const worksTracker = createWorksTracker();
 const historicalStore = createHistoricalStore();
+const alertService = createAlertService({
+  appUrl: process.env.APP_URL ?? "http://localhost:4173",
+  sendEmail: async (message) => {
+    // The transport is deliberately an adapter: production can replace this
+    // with an SMTP/provider implementation without changing alert semantics.
+    if (process.env.ALERT_EMAIL_LOG === "true") console.log(JSON.stringify(message));
+  }
+});
+
+function readJson(request) {
+  return new Promise((resolve, reject) => {
+    let body = "";
+    request.on("data", (chunk) => { body += chunk; });
+    request.on("end", () => {
+      try { resolve(body ? JSON.parse(body) : {}); } catch { reject(new Error("Invalid JSON")); }
+    });
+    request.on("error", reject);
+  });
+}
+
+function json(response, status, value) {
+  response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
+  response.end(JSON.stringify(value));
+}
+
+async function notifyAlerts(condition, result) {
+  if (result.status !== DATA_STATUS.AVAILABLE) return;
+  await Promise.all(alertService.activeAlerts()
+    .filter((alert) => alert.condition === condition)
+    .map(async (alert) => {
+      const barrio = barrios.find((item) => item.id === alert.barrioId);
+      if (!barrio) return;
+      const selected = condition === ALERT_CONDITIONS.AIR_BAD
+        ? filterAirObservationsByBarrio(result, barrio)
+        : filterWorksObservationsByBarrio(result, barrio);
+      await alertService.evaluateAndNotify({
+        alertId: alert.id, observations: selected.observations,
+        barrio, publishedAt: result.publishedAt, source: result.source
+      });
+    }));
+}
+
+async function alertRequest(request, response) {
+  try {
+    const body = await readJson(request);
+    const result = await alertService.requestAlert(body);
+    return json(response, 202, result);
+  } catch {
+    return json(response, 400, { error: "Solicitud de Alerta no válida" });
+  }
+}
+
+function alertAction(request, response, action) {
+  const url = new URL(request.url, "http://localhost");
+  try {
+    if (action === "verify") {
+      const result = alertService.verifyEmail(url.searchParams.get("token"));
+      return json(response, result.verified ? 200 : 400, result);
+    }
+    if (action === "unsubscribe") {
+      const token = url.searchParams.get("token");
+      const removed = alertService.unsubscribeAlert(token);
+      return json(response, removed ? 200 : 404, { removed });
+    }
+    const removed = alertService.unsubscribe(url.searchParams.get("token"));
+    return json(response, removed ? 200 : 404, { removed });
+  } catch {
+    return json(response, 400, { error: "Acción de Alerta no válida" });
+  }
+}
 
 async function bicingResponse(response) {
   try {
@@ -47,6 +118,7 @@ async function airResponse(response) {
     const result = normalizeAirQualityFeed(await sourceResponse.json());
     lastAirResult = result;
     historicalStore.record("air", result);
+    await notifyAlerts(ALERT_CONDITIONS.AIR_BAD, result);
     response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify(result));
   } catch {
@@ -85,6 +157,7 @@ async function worksResponse(response) {
     const result = normalizeWorksFeed(await sourceResponse.json(), Date.now(), worksTracker);
     if (result.status !== "unavailable") lastWorksResult = result;
     if (result.status !== "unavailable") historicalStore.record("works", result);
+    await notifyAlerts(ALERT_CONDITIONS.WORKS_NEW, result);
     response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify(result));
   } catch {
@@ -114,6 +187,10 @@ async function historyResponse(request, response) {
 
 createServer(async (request, response) => {
   const pathname = new URL(request.url, "http://localhost").pathname;
+  if (pathname === "/api/alerts/request" && request.method === "POST") return alertRequest(request, response);
+  if (pathname === "/api/alerts/verify" && request.method === "GET") return alertAction(request, response, "verify");
+  if (pathname === "/api/alerts/unsubscribe" && request.method === "GET") return alertAction(request, response, "unsubscribe");
+  if (pathname === "/api/alerts/unsubscribe-all" && request.method === "GET") return alertAction(request, response, "unsubscribe-all");
   if (pathname === "/api/bicing") return bicingResponse(response);
   if (pathname === "/api/air") return airResponse(response);
   if (pathname === "/api/traffic") return trafficResponse(response);

@@ -46,6 +46,21 @@
            <div id="works-details" class="works-details" hidden></div>
       </aside>
     </section>
+    <section class="alerts-panel" aria-labelledby="alerts-title">
+      <div class="summary-heading"><div><span class="eyebrow">Alertas por correo</span><h2 id="alerts-title">Recibe avisos de tu Barrio</h2></div></div>
+      <p>Solo pediremos tu correo. Tendrás que confirmarlo antes de activar la Alerta.</p>
+      <form id="alert-form">
+        <label for="alert-email">Correo electrónico</label>
+        <input id="alert-email" name="email" type="email" autocomplete="email" required>
+        <label for="alert-condition">Condición</label>
+        <select id="alert-condition" name="condition">
+          <option value="air-bad">Calidad del aire mala</option>
+          <option value="works-new">Obra nueva</option>
+        </select>
+        <button class="button button-dark" type="submit">Crear Alerta</button>
+      </form>
+      <p id="alert-note" class="hint" aria-live="polite"></p>
+    </section>
     <section id="summary" class="summary" hidden>
       <div class="summary-heading"><div><span class="eyebrow">Resumen de barrio</span><h2 id="selected-name"></h2><p id="selected-district"></p></div><span id="geometry-version" class="version"></span></div>
       <div class="data-grid" id="data-grid"></div>

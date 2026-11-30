@@ -528,6 +528,29 @@ document.querySelector("#locate").addEventListener("click", () => {
   navigator.geolocation.getCurrentPosition(() => { note.textContent = "Ubicación recibida. Elige el barrio que quieras consultar."; }, () => { note.textContent = "No hemos podido acceder a tu ubicación. Puedes elegir el barrio manualmente."; });
 });
 
+document.querySelector("#alert-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const barrioId = store.read() ?? select.value;
+  const note = document.querySelector("#alert-note");
+  if (!barrioId) {
+    note.textContent = "Selecciona un Barrio antes de crear la Alerta.";
+    return;
+  }
+  try {
+    const form = new FormData(event.currentTarget);
+    const response = await fetch("/api/alerts/request", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: form.get("email"), condition: form.get("condition"), barrioId })
+    });
+    note.textContent = response.ok
+      ? "Si el correo puede recibir Alertas, te enviaremos un enlace de confirmación."
+      : "No hemos podido procesar la solicitud.";
+  } catch {
+    note.textContent = "No hemos podido procesar la solicitud.";
+  }
+});
+
 const previous = store.read();
 if (previous) {
   render(previous, true);

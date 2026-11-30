@@ -9,3 +9,17 @@
 .traffic-details{margin:12px 24px 0;max-height:240px;overflow:auto;border-top:1px solid var(--line)}.traffic-tramo{padding:10px 0;border-bottom:1px solid var(--line);font-size:11px}.traffic-tramo strong,.traffic-tramo span,.traffic-tramo small{display:block}.traffic-tramo span{margin-top:4px;text-transform:capitalize}.traffic-tramo small{color:var(--muted);font:10px "DM Mono",monospace;margin-top:4px}.traffic-line{fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 1px #17211f55)}#traffic-segments{position:absolute;inset:8% 12%;width:76%;height:84%;pointer-events:none;z-index:2}.traffic-fluido{color:#3e8750}.traffic-line.traffic-fluido{stroke:#3e8750}.traffic-denso{color:#c38b20}.traffic-line.traffic-denso{stroke:#c38b20}.traffic-congestionado{color:#d2693f}.traffic-line.traffic-congestionado{stroke:#d2693f}.traffic-cortado{color:#b84040}.traffic-line.traffic-cortado{stroke:#b84040;stroke-dasharray:3 2}
 .data-card{min-width:0}.data-card .summary-detail{font-size:10px;line-height:1.45;margin:6px 0;color:var(--ink);overflow-wrap:anywhere;max-height:7.5em;overflow:auto}.data-card.unavailable{background:#fafaf8}.data-card.available{border-color:#b9d69b}.data-card.stale{border-color:#edc36e}.data-card small{display:block;line-height:1.35}
 .history{margin:18px 28px 0;background:var(--card);border:1px solid var(--line);border-radius:10px}.history-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;padding:0 24px 24px}.history-card{border:1px solid var(--line);border-radius:7px;padding:14px;min-width:0}.history-card h3{margin:0 0 4px;font-size:14px}.history-card p,.history-meta{font-size:10px;color:var(--muted);line-height:1.4}.history-chart{width:100%;height:150px;background:#fafbf8;border:1px solid var(--line);margin:10px 0;overflow:hidden}.history-chart polyline{fill:none;stroke:var(--coral);stroke-width:1.8}.history-chart circle{fill:var(--coral)}.history-series{font-size:10px;border-top:1px solid var(--line);padding:7px 0}.history-series strong{display:block}.history-series small{color:var(--muted);display:block;margin-top:3px}.history-event{border-left:3px solid var(--green);padding-left:10px;margin-left:4px}.history-gap{color:#a46b20}.history-empty{padding:18px;background:#fafaf8;color:var(--muted);font-size:12px}@media(max-width:760px){.history-grid{grid-template-columns:1fr}.history{margin-left:18px;margin-right:18px}.history .summary-heading{padding:18px}.history-grid{padding:0 18px 18px}}
+ .alerts-panel {
+  max-width: 760px;
+  margin: 2rem auto;
+  padding: 1.5rem;
+  background: #fff;
+  border: 1px solid #dce2d9;
+  border-radius: 12px;
+}
+.alerts-panel form {
+  display: grid;
+  gap: .6rem;
+  max-width: 28rem;
+}
+.alerts-panel input, .alerts-panel select { padding: .65rem; }
