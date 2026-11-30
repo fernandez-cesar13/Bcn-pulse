@@ -77,10 +77,7 @@ export function createHistoricalStore({ persistence = null } = {}) {
         return { observation: normalized, origin: "published", source, publishedAt: normalized.publishedAt ?? publishedAt };
       });
       const captured = result.observations.map((observation) => ({
-        observation: {
-          ...normalizeHistoricalObservation(layer, observation),
-          publishedAt: observation.publishedAt ?? observation.published_at ?? publishedAt
-        },
+        observation: normalizeHistoricalObservation(layer, observation),
         origin: "captured",
         source,
         publishedAt,
@@ -132,15 +129,11 @@ function normalizeHistoricalObservation(layer, observation) {
 }
 
 function observationTime(entry) {
-  return entry.observation.observedAt
-    ?? entry.publishedAt
-    ?? null;
+  return entry.observation.observedAt ?? null;
 }
 
 function publicationTime(entry) {
-  return entry.observation.publishedAt
-    ?? entry.publishedAt
-    ?? null;
+  return entry.observation.publishedAt ?? null;
 }
 
 function historicalValue(layer, observation) {
@@ -205,7 +198,7 @@ export function buildNeighborhoodHistory({ barrio, layer, result, store = null }
       capturedAt: observation.capturedAt ?? null,
       value: historicalValue(layer, observation),
       origin: observation.origin ?? "published",
-      publishedAt: observation.publishedAt ?? filtered.publishedAt ?? null
+      publishedAt: observation.publishedAt ?? null
     };
     const series = grouped.get(identity) ?? { identity, label: observation.name ?? observation.location ?? identity, points: [] };
     if (!series.points.some((candidate) =>
@@ -215,12 +208,12 @@ export function buildNeighborhoodHistory({ barrio, layer, result, store = null }
   }
   const series = [...grouped.values()].map((item) => ({
     ...item,
-    points: item.points.filter((point) => point.observedAt || point.publishedAt || point.capturedAt).sort((a, b) => Date.parse(a.observedAt ?? a.publishedAt ?? a.capturedAt) - Date.parse(b.observedAt ?? b.publishedAt ?? b.capturedAt))
+    points: item.points.filter((point) => point.observedAt || point.publishedAt || point.capturedAt).sort((a, b) => Date.parse(a.publishedAt ?? a.observedAt ?? a.capturedAt) - Date.parse(b.publishedAt ?? b.observedAt ?? b.capturedAt))
   }));
   const gaps = series.flatMap(({ identity, points }) => points.slice(1).flatMap((point, index) => {
     const previous = points[index];
-    const pointTime = point.observedAt ?? point.publishedAt;
-    const previousTime = previous.observedAt ?? previous.publishedAt;
+    const pointTime = point.publishedAt ?? point.observedAt;
+    const previousTime = previous.publishedAt ?? previous.observedAt;
     return Date.parse(pointTime) - Date.parse(previousTime) > 60 * 60 * 1000
       ? [{ identity, from: previousTime, to: pointTime }]
       : [];

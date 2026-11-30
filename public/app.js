@@ -257,7 +257,7 @@ function historyChart(history) {
   const finite = values.filter(Number.isFinite);
   if (!finite.length) return `<div class="history-empty">La fuente publica estados categóricos, no una escala numérica.</div>`;
   const min = Math.min(...finite), max = Math.max(...finite) === min ? min + 1 : Math.max(...finite);
-  const timeFor = (point) => Date.parse(point.publishedAt ?? point.observedAt);
+  const timeFor = (point) => Date.parse(point.publishedAt ?? "");
   const dates = history.series.flatMap((series) => series.points.map(timeFor)).filter(Number.isFinite);
   const first = Math.min(...dates), last = Math.max(...dates) === first ? first + 1 : Math.max(...dates);
   const lines = history.series.flatMap((series) => metrics.map((metric) => {
@@ -283,7 +283,7 @@ function historyChart(history) {
 function categoricalHistoryChart(history) {
   const width = 520, height = 140, left = 92, right = 18;
   const lanes = ["fluido", "denso", "congestionado", "cortado"];
-  const dates = history.series.flatMap((series) => series.points.map((point) => Date.parse(point.publishedAt ?? point.observedAt))).filter(Number.isFinite);
+  const dates = history.series.flatMap((series) => series.points.map((point) => Date.parse(point.publishedAt ?? ""))).filter(Number.isFinite);
   if (!dates.length) return `<div class="history-empty">La fuente no publica observaciones fechadas.</div>`;
   const first = Math.min(...dates), last = Math.max(...dates) === first ? first + 1 : Math.max(...dates);
   const yFor = (state) => {
@@ -294,8 +294,8 @@ function categoricalHistoryChart(history) {
     let segments = [], segment = [];
     series.points.forEach((point, index) => {
       const y = yFor(point.value);
-      const time = Date.parse(point.publishedAt ?? point.observedAt);
-      const previousTime = index ? Date.parse(series.points[index - 1].publishedAt ?? series.points[index - 1].observedAt) : time;
+      const time = Date.parse(point.publishedAt ?? "");
+      const previousTime = index ? Date.parse(series.points[index - 1].publishedAt ?? "") : time;
       if (y === null || !Number.isFinite(time) || time - previousTime > 60 * 60 * 1000) {
         if (segment.length > 1) segments.push(segment.join(" "));
         segment = [];
