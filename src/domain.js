@@ -72,9 +72,15 @@ export function createHistoricalStore({ persistence = null } = {}) {
       const published = [
         ...(Array.isArray(result.history) ? result.history : []),
         ...(Array.isArray(result.historicalObservations) ? result.historicalObservations : [])
-      ].map((observation) => ({ observation: normalizeHistoricalObservation(layer, observation), origin: "published", source, publishedAt }));
+      ].map((observation) => {
+        const normalized = normalizeHistoricalObservation(layer, observation);
+        return { observation: normalized, origin: "published", source, publishedAt: normalized.publishedAt ?? publishedAt };
+      });
       const captured = result.observations.map((observation) => ({
-        observation: normalizeHistoricalObservation(layer, observation),
+        observation: {
+          ...normalizeHistoricalObservation(layer, observation),
+          publishedAt: observation.publishedAt ?? observation.published_at ?? publishedAt
+        },
         origin: "captured",
         source,
         publishedAt,
@@ -127,7 +133,12 @@ function normalizeHistoricalObservation(layer, observation) {
 
 function observationTime(entry) {
   return entry.observation.observedAt
-    ?? entry.observation.publishedAt
+    ?? entry.publishedAt
+    ?? null;
+}
+
+function publicationTime(entry) {
+  return entry.observation.publishedAt
     ?? entry.publishedAt
     ?? null;
 }
@@ -145,7 +156,7 @@ function historicalValue(layer, observation) {
 
 function sameObservation(layer, first, second) {
   return historyIdentity(layer, first.observation) === historyIdentity(layer, second.observation)
-    && observationTime(first) === observationTime(second);
+    && (observationTime(first) ?? first.capturedAt ?? null) === (observationTime(second) ?? second.capturedAt ?? null);
 }
 
 export function queryHistorical(store, { layer, barrioId = null, barrio = null } = {}) {
@@ -164,7 +175,7 @@ export function queryHistorical(store, { layer, barrioId = null, barrio = null }
   const result = {
     status: unique.length ? DATA_STATUS.AVAILABLE : DATA_STATUS.UNAVAILABLE,
     observations: unique.map(({ observation, origin, source, publishedAt, capturedAt }) => ({
-      ...observation, origin, source, publishedAt: observation.publishedAt ?? publishedAt, capturedAt
+      ...observation, origin, source, publishedAt: publicationTime({ observation, publishedAt }), capturedAt: capturedAt ?? null
     })),
     publishedAt: unique.map((entry) => entry.publishedAt).filter(Boolean).sort().at(-1) ?? null,
     source: unique.find((entry) => entry.source)?.source ?? null
@@ -190,24 +201,26 @@ export function buildNeighborhoodHistory({ barrio, layer, result, store = null }
     const identity = historyIdentity(layer, observation);
     if (!identity) continue;
     const point = {
-      observedAt: observationTime({ observation, publishedAt: filtered.publishedAt }),
+      observedAt: observation.observedAt ?? null,
       capturedAt: observation.capturedAt ?? null,
       value: historicalValue(layer, observation),
       origin: observation.origin ?? "published",
-      publishedAt: observation.publishedAt ?? filtered.publishedAt
+      publishedAt: observation.publishedAt ?? filtered.publishedAt ?? null
     };
     const series = grouped.get(identity) ?? { identity, label: observation.name ?? observation.location ?? identity, points: [] };
-    if (!series.points.some((candidate) => candidate.observedAt === point.observedAt)) series.points.push(point);
+    if (!series.points.some((candidate) =>
+      (candidate.observedAt ?? candidate.publishedAt ?? candidate.capturedAt ?? null)
+      === (point.observedAt ?? point.publishedAt ?? point.capturedAt ?? null))) series.points.push(point);
     grouped.set(identity, series);
   }
   const series = [...grouped.values()].map((item) => ({
     ...item,
-    points: item.points.filter((point) => point.observedAt || point.capturedAt).sort((a, b) => Date.parse(a.observedAt ?? a.capturedAt) - Date.parse(b.observedAt ?? b.capturedAt))
+    points: item.points.filter((point) => point.observedAt || point.publishedAt || point.capturedAt).sort((a, b) => Date.parse(a.observedAt ?? a.publishedAt ?? a.capturedAt) - Date.parse(b.observedAt ?? b.publishedAt ?? b.capturedAt))
   }));
   const gaps = series.flatMap(({ identity, points }) => points.slice(1).flatMap((point, index) => {
     const previous = points[index];
-    const pointTime = point.observedAt ?? point.capturedAt;
-    const previousTime = previous.observedAt ?? previous.capturedAt;
+    const pointTime = point.observedAt ?? point.publishedAt;
+    const previousTime = previous.observedAt ?? previous.publishedAt;
     return Date.parse(pointTime) - Date.parse(previousTime) > 60 * 60 * 1000
       ? [{ identity, from: previousTime, to: pointTime }]
       : [];
@@ -633,7 +646,9 @@ const csvColumns = {
     ["mechanicalBikes", "Bicicletas mecánicas (unidades)"],
     ["electricBikes", "Bicicletas eléctricas (unidades)"],
     ["docksAvailable", "Anclajes disponibles (unidades)"],
-    ["observedAt", "Hora observada"]
+    ["observedAt", "Hora observada por la fuente"],
+    ["publishedAt", "Hora publicada"],
+    ["capturedAt", "Hora de captura (interna)"]
   ],
   air: [
     ["stationId", "Identificador de estación"],
@@ -641,13 +656,17 @@ const csvColumns = {
     ["category", "Categoría"],
     ["index", "Índice (puntos)"],
     ["values", "Valores publicados"],
-    ["observedAt", "Hora observada"]
+    ["observedAt", "Hora observada por la fuente"],
+    ["publishedAt", "Hora publicada"],
+    ["capturedAt", "Hora de captura (interna)"]
   ],
   traffic: [
     ["tramoId", "Identificador de Tramo"],
     ["name", "Tramo"],
     ["state", "Estado"],
-    ["observedAt", "Hora observada"]
+    ["observedAt", "Hora observada por la fuente"],
+    ["publishedAt", "Hora publicada"],
+    ["capturedAt", "Hora de captura (interna)"]
   ],
   works: [
     ["officialId", "Identificador oficial"],
@@ -656,7 +675,9 @@ const csvColumns = {
     ["startDate", "Fecha de inicio"],
     ["endDate", "Fecha de fin"],
     ["impacts", "Afectación"],
-    ["observedAt", "Hora observada"]
+    ["observedAt", "Hora observada por la fuente"],
+    ["publishedAt", "Hora publicada"],
+    ["capturedAt", "Hora de captura (interna)"]
   ]
 };
 
@@ -673,7 +694,7 @@ export function buildLayerCsv({ barrio, layer, result, from = null, to = null } 
   const start = from ? Date.parse(from) : -Infinity;
   const end = to ? Date.parse(to) + 24 * 60 * 60 * 1000 - 1 : Infinity;
   const observations = (result?.observations ?? []).filter((observation) => {
-    const value = observation.observedAt ?? observation.publishedAt;
+    const value = observation.publishedAt ?? observation.observedAt;
     if (!from && !to) return true;
     const time = Date.parse(value ?? "");
     return Number.isFinite(time) && time >= start && time <= end;

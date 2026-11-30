@@ -94,7 +94,7 @@ function exportImage(layer, barrio, result, from, to) {
     `Periodo: ${from ?? "inicio"} — ${to ?? "fin"}`,
     `Fuente canónica: ${result.source ?? "No publicada"}`,
     `Hora publicada: ${result.publishedAt ?? "No disponible"}`,
-    ...result.observations.map((item) => `${elementLabel(item)} · ${item.state ?? item.category ?? item.description ?? item.value ?? Object.entries(item.values ?? {}).map(([key, value]) => `${key}: ${value?.value ?? value}${value?.unit ? ` ${value.unit}` : ""}`).join(", ")}`)
+    ...result.observations.map((item) => `${elementLabel(item)} · Hora publicada: ${item.publishedAt ?? "sin hora publicada"} · Hora de captura (interna): ${item.capturedAt ?? "no disponible"} · ${item.state ?? item.category ?? item.description ?? item.value ?? Object.entries(item.values ?? {}).map(([key, value]) => `${key}: ${value?.value ?? value}${value?.unit ? ` ${value.unit}` : ""}`).join(", ")}`)
   ];
   const escaped = lines.map((line, index) => `<text x="24" y="${34 + index * 24}">${line.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</text>`).join("");
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="${Math.max(120, 58 + lines.length * 24)}" viewBox="0 0 900 ${Math.max(120, 58 + lines.length * 24)}"><rect width="100%" height="100%" fill="#f7f8f3"/><g font-family="Arial,sans-serif" font-size="16" fill="#17211b">${escaped}</g></svg>`;
@@ -257,7 +257,7 @@ function historyChart(history) {
   const finite = values.filter(Number.isFinite);
   if (!finite.length) return `<div class="history-empty">La fuente publica estados categóricos, no una escala numérica.</div>`;
   const min = Math.min(...finite), max = Math.max(...finite) === min ? min + 1 : Math.max(...finite);
-  const timeFor = (point) => Date.parse(point.observedAt ?? point.capturedAt);
+  const timeFor = (point) => Date.parse(point.publishedAt ?? point.observedAt);
   const dates = history.series.flatMap((series) => series.points.map(timeFor)).filter(Number.isFinite);
   const first = Math.min(...dates), last = Math.max(...dates) === first ? first + 1 : Math.max(...dates);
   const lines = history.series.flatMap((series) => metrics.map((metric) => {
@@ -283,7 +283,7 @@ function historyChart(history) {
 function categoricalHistoryChart(history) {
   const width = 520, height = 140, left = 92, right = 18;
   const lanes = ["fluido", "denso", "congestionado", "cortado"];
-  const dates = history.series.flatMap((series) => series.points.map((point) => Date.parse(point.observedAt ?? point.capturedAt))).filter(Number.isFinite);
+  const dates = history.series.flatMap((series) => series.points.map((point) => Date.parse(point.publishedAt ?? point.observedAt))).filter(Number.isFinite);
   if (!dates.length) return `<div class="history-empty">La fuente no publica observaciones fechadas.</div>`;
   const first = Math.min(...dates), last = Math.max(...dates) === first ? first + 1 : Math.max(...dates);
   const yFor = (state) => {
@@ -294,8 +294,8 @@ function categoricalHistoryChart(history) {
     let segments = [], segment = [];
     series.points.forEach((point, index) => {
       const y = yFor(point.value);
-      const time = Date.parse(point.observedAt ?? point.capturedAt);
-      const previousTime = index ? Date.parse(series.points[index - 1].observedAt ?? series.points[index - 1].capturedAt) : time;
+      const time = Date.parse(point.publishedAt ?? point.observedAt);
+      const previousTime = index ? Date.parse(series.points[index - 1].publishedAt ?? series.points[index - 1].observedAt) : time;
       if (y === null || !Number.isFinite(time) || time - previousTime > 60 * 60 * 1000) {
         if (segment.length > 1) segments.push(segment.join(" "));
         segment = [];
@@ -338,7 +338,7 @@ function renderHistory(history, barrio) {
     data.series.forEach((series) => {
       const item = document.createElement("div");
       item.className = `history-series ${layer === "works" ? "history-event" : ""}`;
-      const values = series.points.map((point) => `${point.observedAt}: ${historyValueLabel(layer, point.value)} · ${point.origin === "captured" ? "capturado por BCN Pulse" : "histórico publicado"}`).join(" · ");
+      const values = series.points.map((point) => `Hora publicada: ${point.publishedAt ?? "sin hora publicada"} · ${historyValueLabel(layer, point.value)} · ${point.origin === "captured" ? `capturado por BCN Pulse (${point.capturedAt ?? "hora interna no disponible"})` : "histórico publicado"}`).join(" · ");
       item.innerHTML = `<strong></strong><small></small>`;
       item.querySelector("strong").textContent = series.label;
       item.querySelector("small").textContent = values;

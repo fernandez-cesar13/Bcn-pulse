@@ -337,6 +337,27 @@ test("el histórico combina publicado y capturado sin duplicar la misma observac
   ]);
 });
 
+test("el histórico separa hora publicada, hora observada y captura interna", () => {
+  const history = createHistoricalStore();
+  history.record("traffic", {
+    source: "fuente oficial",
+    publishedAt: "2026-01-02T10:00:00Z",
+    observations: [{ tramoId: "t-1", state: "fluido", observedAt: "2026-01-02T09:59:00Z" }]
+  }, { capturedAt: "2026-01-02T10:01:00Z" });
+  history.record("traffic", {
+    source: "fuente oficial",
+    observations: [{ tramoId: "t-1", state: "denso" }]
+  }, { capturedAt: "2026-01-02T11:01:00Z" });
+
+  const result = queryHistorical(history, { layer: "traffic" });
+  assert.deepEqual(result.observations.map(({ publishedAt, observedAt, capturedAt }) => ({
+    publishedAt, observedAt, capturedAt
+  })), [
+    { publishedAt: "2026-01-02T10:00:00Z", observedAt: "2026-01-02T09:59:00Z", capturedAt: "2026-01-02T10:01:00Z" },
+    { publishedAt: null, observedAt: null, capturedAt: "2026-01-02T11:01:00Z" }
+  ]);
+});
+
 test("las normalizaciones conservan el histórico publicado de la fuente", () => {
   const result = normalizeTrafficFeed({
     publishedAt: "2026-01-02T10:00:00Z",
@@ -382,4 +403,29 @@ test("el histórico por Barrio identifica estaciones, tramos y obras y conserva 
   assert.equal(history.gaps[0].from, "2026-01-02T10:00:00Z");
   assert.equal(history.gaps[0].to, "2026-01-02T12:00:00Z");
   assert.equal(history.provenance.source, "fuente tráfico");
+});
+
+test("el histórico no usa la captura como hora publicada y exporta ambas horas separadas", () => {
+  const barrio = { name: "Barrio", geometry: { type: "Polygon", coordinates: [[[2, 41], [2.2, 41], [2.2, 41.2], [2, 41.2], [2, 41]]] } };
+  const history = buildNeighborhoodHistory({
+    barrio,
+    layer: "traffic",
+    result: {
+      source: "fuente tráfico",
+      observations: [{
+        tramoId: "t-1", name: "Tramo 1", state: "fluido",
+        capturedAt: "2026-01-02T10:01:00Z",
+        geometry: { type: "LineString", coordinates: [[2.1, 41.1], [2.11, 41.11]] }
+      }]
+    }
+  });
+  assert.equal(history.series[0].points[0].publishedAt, null);
+  assert.equal(history.series[0].points[0].capturedAt, "2026-01-02T10:01:00Z");
+  assert.match(buildLayerCsv({
+    barrio,
+    layer: "traffic",
+    result: {
+      observations: [{ tramoId: "t-1", state: "fluido", publishedAt: null, capturedAt: "2026-01-02T10:01:00Z" }]
+    }
+  }), /Hora publicada[\s\S]*Hora de captura \(interna\)/);
 });
