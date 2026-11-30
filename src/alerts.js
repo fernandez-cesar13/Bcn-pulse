@@ -182,7 +182,6 @@ export function createAlertService({
     if (![...alerts.values()].some((candidate) => candidate.subscriberKey === alert.subscriberKey)) {
       const subscriber = subscribers.get(alert.subscriberKey);
       subscribers.delete(alert.subscriberKey);
-      suppressions.add(alert.subscriberKey);
       for (const [pendingToken, entry] of verificationTokens) {
         if (entry.subscriberKey === alert.subscriberKey) verificationTokens.delete(pendingToken);
       }
