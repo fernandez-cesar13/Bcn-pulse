@@ -64,6 +64,15 @@
     <section id="summary" class="summary" hidden>
       <div class="summary-heading"><div><span class="eyebrow">Resumen de barrio</span><h2 id="selected-name"></h2><p id="selected-district"></p></div><span id="geometry-version" class="version"></span></div>
       <div class="data-grid" id="data-grid"></div>
+      <div class="export-panel" aria-labelledby="export-title">
+        <div><span class="eyebrow">Exportación</span><h3 id="export-title">Descarga esta consulta</h3><p>Solo incluye el Barrio, la Capa y el periodo elegidos. No contiene datos personales.</p></div>
+        <label for="export-layer">Capa<select id="export-layer"><option value="bicing">Bicing</option><option value="air">Calidad del aire</option><option value="traffic">Tráfico</option><option value="works">Obras</option></select></label>
+        <label for="export-element">Elemento<select id="export-element"><option value="">Todos</option></select></label>
+        <label for="export-from">Desde<input id="export-from" type="date"></label>
+        <label for="export-to">Hasta<input id="export-to" type="date"></label>
+        <div class="export-actions"><button id="export-csv" class="button button-dark" type="button">Descargar CSV UTF-8</button><button id="export-image" class="button button-light" type="button">Descargar imagen</button></div>
+        <p id="export-note" class="hint" aria-live="polite"></p>
+      </div>
     </section>
     <section id="history" class="history" hidden aria-labelledby="history-title">
       <div class="summary-heading"><div><span class="eyebrow">Histórico por Barrio</span><h2 id="history-title"></h2><p id="history-note">Sin interpolaciones: los huecos de datos se mantienen visibles.</p></div></div>

@@ -1,5 +1,5 @@
 import { barrios } from "../src/fixtures/barrios.js";
-import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
+import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
 
 const store = createSelectionStore();
 const select = document.querySelector("#barrio");
@@ -15,6 +15,89 @@ let trafficResult = null;
 let worksResult = null;
 let bicingTimer = null;
 const resultFor = (layer) => ({ bicing: bicingResult, air: airResult, traffic: trafficResult, works: worksResult }[layer]);
+
+function filteredExportResult(layer, barrio) {
+  const result = resultFor(layer) ?? { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null };
+  const filter = { bicing: filterBicingObservationsByBarrio, air: filterAirObservationsByBarrio, traffic: filterTrafficObservationsByBarrio, works: filterWorksObservationsByBarrio }[layer];
+  return filter(result, barrio);
+}
+
+function elementLabel(item) {
+  return item.name ?? item.location ?? item.tramoId ?? item.stationId ?? item.officialId ?? "Elemento";
+}
+
+function updateExportElements() {
+  const layer = document.querySelector("#export-layer").value;
+  const barrio = barrios.find((item) => item.id === store.read());
+  const element = document.querySelector("#export-element");
+  element.replaceChildren(new Option("Todos", ""));
+  if (!barrio) return;
+  const result = filteredExportResult(layer, barrio);
+  result.observations.forEach((item, index) => element.append(new Option(elementLabel(item), String(index))));
+}
+
+function restrictElement(result, elementIndex) {
+  if (elementIndex === "") return result;
+  const observation = result.observations[Number(elementIndex)];
+  return { ...result, observations: observation ? [observation] : [] };
+}
+
+function restrictPeriod(result, from, to) {
+  if (!from && !to) return result;
+  const start = from ? Date.parse(from) : -Infinity;
+  const end = to ? Date.parse(to) + 24 * 60 * 60 * 1000 - 1 : Infinity;
+  return { ...result, observations: result.observations.filter((item) => {
+    const time = Date.parse(item.observedAt ?? item.publishedAt ?? "");
+    return Number.isFinite(time) && time >= start && time <= end;
+  }) };
+}
+
+function downloadFile(content, filename, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function exportImage(layer, barrio, result, from, to) {
+  const lines = [
+    `BCN Pulse · ${barrio.name}`,
+    `Capa: ${layer}`,
+    `Periodo: ${from ?? "inicio"} — ${to ?? "fin"}`,
+    `Fuente canónica: ${result.source ?? "No publicada"}`,
+    `Hora publicada: ${result.publishedAt ?? "No disponible"}`,
+    ...result.observations.map((item) => `${elementLabel(item)} · ${item.state ?? item.category ?? item.description ?? item.value ?? Object.entries(item.values ?? {}).map(([key, value]) => `${key}: ${value?.value ?? value}${value?.unit ? ` ${value.unit}` : ""}`).join(", ")}`)
+  ];
+  const escaped = lines.map((line, index) => `<text x="24" y="${34 + index * 24}">${line.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</text>`).join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="${Math.max(120, 58 + lines.length * 24)}" viewBox="0 0 900 ${Math.max(120, 58 + lines.length * 24)}"><rect width="100%" height="100%" fill="#f7f8f3"/><g font-family="Arial,sans-serif" font-size="16" fill="#17211b">${escaped}</g></svg>`;
+  downloadFile(svg, `bcn-pulse-${barrio.id}-${layer}.svg`, "image/svg+xml;charset=utf-8");
+}
+
+async function exportCurrentSelection(kind) {
+  const barrio = barrios.find((item) => item.id === store.read());
+  if (!barrio) {
+    document.querySelector("#export-note").textContent = "Selecciona un Barrio antes de exportar.";
+    return;
+  }
+  const layer = document.querySelector("#export-layer").value;
+  if (!resultFor(layer)) {
+    document.querySelector("#export-note").textContent = "Cargando los datos de la Capa…";
+    await loadAllLayers();
+  }
+  const result = restrictElement(filteredExportResult(layer, barrio), document.querySelector("#export-element").value);
+  const from = document.querySelector("#export-from").value || null;
+  const to = document.querySelector("#export-to").value || null;
+  const periodResult = restrictPeriod(result, from, to);
+  if (kind === "csv") {
+    downloadFile(buildLayerCsv({ barrio, layer, result: periodResult, from: null, to: null }), `bcn-pulse-${barrio.id}-${layer}.csv`, "text/csv;charset=utf-8");
+    document.querySelector("#export-note").textContent = "CSV descargado con la consulta filtrada y su Procedencia.";
+  } else {
+    exportImage(layer, barrio, periodResult, from, to);
+    document.querySelector("#export-note").textContent = "Imagen descargada en formato SVG.";
+  }
+}
 
 for (const district of [...new Set(barrios.map((barrio) => barrio.district))]) {
   const group = document.createElement("optgroup");
@@ -69,6 +152,7 @@ function render(id, isRemembered = false) {
      });
      return card;
    }));
+  updateExportElements();
   refreshHistory(barrio);
 }
 
@@ -550,6 +634,10 @@ document.querySelector("#alert-form").addEventListener("submit", async (event) =
     note.textContent = "No hemos podido procesar la solicitud.";
   }
 });
+
+document.querySelector("#export-csv").addEventListener("click", () => exportCurrentSelection("csv"));
+document.querySelector("#export-image").addEventListener("click", () => exportCurrentSelection("image"));
+document.querySelector("#export-layer").addEventListener("change", updateExportElements);
 
 const previous = store.read();
 if (previous) {

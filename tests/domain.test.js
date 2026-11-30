@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { barrios } from "../src/fixtures/barrios.js";
-import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createAirQualityLayerResult, createBicingLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, createTrafficLayerResult, normalizeTrafficFeed, filterTrafficObservationsByBarrio, TRAFFIC_STATES, normalizeWorksFeed, createWorksTracker, WORKS_IMPACTS, WORKS_STALE_AFTER_MS, createNeighborhoodSummary, createHistoricalStore, queryHistorical, buildNeighborhoodHistory } from "../src/domain.js";
+import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createAirQualityLayerResult, createBicingLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, createTrafficLayerResult, normalizeTrafficFeed, filterTrafficObservationsByBarrio, TRAFFIC_STATES, normalizeWorksFeed, createWorksTracker, WORKS_IMPACTS, WORKS_STALE_AFTER_MS, createNeighborhoodSummary, createHistoricalStore, queryHistorical, buildNeighborhoodHistory, buildLayerCsv } from "../src/domain.js";
 
 test("expone exactamente los 73 barrios con geometría oficial versionada", () => {
   assert.equal(barrios.length, 73);
@@ -229,6 +229,29 @@ test("una fuente correcta sin obras se distingue de una falta técnica", () => {
   const result = normalizeWorksFeed({ publishedAt: "2026-01-02T10:00:00Z", data: [] }, Date.parse("2026-01-02T10:00:00Z"));
   assert.equal(result.status, DATA_STATUS.AVAILABLE);
   assert.deepEqual(result.observations, []);
+});
+
+test("la exportación CSV describe la consulta, conserva unidades y procedencia, y excluye datos personales", () => {
+  const csv = buildLayerCsv({
+    barrio: { name: "Barrio Centro" },
+    layer: "bicing",
+    result: {
+      status: DATA_STATUS.AVAILABLE,
+      source: "https://fuente.example/bicing",
+      publishedAt: "2026-01-02T10:00:00Z",
+      observations: [{
+        stationId: "s-1", name: "Estación 1", observedAt: "2026-01-02T09:59:00Z",
+        mechanicalBikes: 4, electricBikes: 2, docksAvailable: 8,
+        email: "private@example.com", subscription: "secret"
+      }]
+    }
+  });
+
+  assert.match(csv, /Barrio;Barrio Centro/);
+  assert.match(csv, /Fuente canónica;https:\/\/fuente\.example\/bicing/);
+  assert.match(csv, /Bicicletas mecánicas \(unidades\)/);
+  assert.match(csv, /Estación 1/);
+  assert.doesNotMatch(csv, /private@example\.com|secret|email|subscription/i);
 });
 
 test("el resumen agrega Bicing y distribuye los tramos de tráfico del barrio", () => {

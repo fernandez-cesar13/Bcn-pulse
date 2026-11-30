@@ -604,3 +604,68 @@ export function createNeighborhoodSummary({ barrio, bicing, air, traffic, works 
     works: { ...summaryLayer(works, selected.works), items: selected.works }
   };
 }
+
+const csvColumns = {
+  bicing: [
+    ["stationId", "Identificador de estación"],
+    ["name", "Estación"],
+    ["mechanicalBikes", "Bicicletas mecánicas (unidades)"],
+    ["electricBikes", "Bicicletas eléctricas (unidades)"],
+    ["docksAvailable", "Anclajes disponibles (unidades)"],
+    ["observedAt", "Hora observada"]
+  ],
+  air: [
+    ["stationId", "Identificador de estación"],
+    ["name", "Estación"],
+    ["category", "Categoría"],
+    ["index", "Índice (puntos)"],
+    ["values", "Valores publicados"],
+    ["observedAt", "Hora observada"]
+  ],
+  traffic: [
+    ["tramoId", "Identificador de Tramo"],
+    ["name", "Tramo"],
+    ["state", "Estado"],
+    ["observedAt", "Hora observada"]
+  ],
+  works: [
+    ["officialId", "Identificador oficial"],
+    ["location", "Ubicación"],
+    ["description", "Descripción"],
+    ["startDate", "Fecha de inicio"],
+    ["endDate", "Fecha de fin"],
+    ["impacts", "Afectación"],
+    ["observedAt", "Hora observada"]
+  ]
+};
+
+function csvCell(value) {
+  const raw = value === null || value === undefined ? "" : Array.isArray(value) ? value.join(", ") : typeof value === "object"
+    ? Object.entries(value).map(([key, item]) => `${key}: ${item?.value ?? item}${item?.unit ? ` ${item.unit}` : ""}`).join(" | ")
+    : String(value);
+  const text = raw.replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/ig, "[dato personal omitido]");
+  return /[;"\r\n]/.test(text) ? `"${text.replaceAll("\"", "\"\"")}"` : text;
+}
+
+export function buildLayerCsv({ barrio, layer, result, from = null, to = null } = {}) {
+  if (!csvColumns[layer]) throw new Error("Unknown layer");
+  const start = from ? Date.parse(from) : -Infinity;
+  const end = to ? Date.parse(to) + 24 * 60 * 60 * 1000 - 1 : Infinity;
+  const observations = (result?.observations ?? []).filter((observation) => {
+    const value = observation.observedAt ?? observation.publishedAt;
+    if (!from && !to) return true;
+    const time = Date.parse(value ?? "");
+    return Number.isFinite(time) && time >= start && time <= end;
+  });
+  const lines = [
+    ["Barrio", barrio?.name ?? ""],
+    ["Capa", layer],
+    ["Estado", result?.status ?? DATA_STATUS.UNAVAILABLE],
+    ["Fuente canónica", result?.source ?? "No publicada"],
+    ["Hora publicada", result?.publishedAt ?? "No disponible"],
+    [],
+    csvColumns[layer].map(([, label]) => label)
+  ];
+  for (const observation of observations) lines.push(csvColumns[layer].map(([key]) => observation[key]));
+  return `\uFEFF${lines.map((line) => line.map(csvCell).join(";")).join("\r\n")}\r\n`;
+}
