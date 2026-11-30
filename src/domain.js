@@ -14,6 +14,9 @@ export const AIR_CANONICAL_SOURCE = "https://mediambient.gencat.cat/ca/05_ambits
 export const TRAFFIC_STALE_AFTER_MS = 15 * 60 * 1000;
 export const TRAFFIC_CANONICAL_SOURCE = "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/itineraris";
 export const TRAFFIC_STATES = Object.freeze(["fluido", "denso", "congestionado", "cortado"]);
+export const WORKS_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
+export const WORKS_CANONICAL_SOURCE = "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres";
+export const WORKS_IMPACTS = Object.freeze(["calzada", "acera", "ambas"]);
 
 export function createSelectionStore(storage = globalThis.localStorage, key = "bcn-pulse:barrio") {
   return {
@@ -310,5 +313,86 @@ export function filterTrafficObservationsByBarrio(result, barrio) {
   return {
     ...result,
     observations: observations.filter(({ geometry }) => coordinates(geometry).some((line) => polygons.some((polygon) => lineIntersectsPolygon(line, polygon))))
+  };
+}
+
+function normalizeWorkImpacts(value) {
+  if (Array.isArray(value)) value = value.join(" ");
+  const text = String(value ?? "").trim().toLowerCase();
+  if (!text) return [];
+  const road = text.includes("calzada") || text.includes("calçada") || text.includes("road");
+  const sidewalk = text.includes("acera") || text.includes("vorera") || text.includes("sidewalk");
+  return road && sidewalk ? ["ambas"] : road ? ["calzada"] : sidewalk ? ["acera"] : [];
+}
+
+export function createWorksTracker(seenIds = new Set()) {
+  const observed = seenIds instanceof Set ? seenIds : new Set(seenIds);
+  return {
+    mark(observations) {
+      return observations.map((observation) => {
+        const isNew = !observed.has(observation.officialId);
+        observed.add(observation.officialId);
+        return { ...observation, isNew };
+      });
+    },
+    has(officialId) {
+      return observed.has(officialId);
+    }
+  };
+}
+
+export function createWorksLayerResult(payload, now = Date.now()) {
+  const observations = payload?.observations ?? [];
+  if (!payload) {
+    return {
+      status: DATA_STATUS.UNAVAILABLE,
+      observations: [],
+      publishedAt: null,
+      source: payload?.source ?? WORKS_CANONICAL_SOURCE
+    };
+  }
+  const publishedAt = payload.publishedAt ?? null;
+  const latestTimestamp = publishedAt ?? observations.map(({ publishedAt: workPublishedAt, observedAt }) => workPublishedAt ?? observedAt).filter(Boolean).sort().at(-1);
+  const age = latestTimestamp ? now - Date.parse(latestTimestamp) : Number.POSITIVE_INFINITY;
+  return {
+    ...payload,
+    source: payload.source ?? WORKS_CANONICAL_SOURCE,
+    publishedAt,
+    status: age > WORKS_STALE_AFTER_MS ? DATA_STATUS.STALE : DATA_STATUS.AVAILABLE
+  };
+}
+
+export function normalizeWorksFeed(feed, now = Date.now(), tracker = createWorksTracker()) {
+  const rows = feed?.observations ?? feed?.data?.observations ?? feed?.data ?? [];
+  const observations = (Array.isArray(rows) ? rows : []).flatMap((row) => {
+    const officialId = firstValue(row, ["officialId", "official_id", "obraId", "obra_id", "id", "codi"]);
+    if (officialId === undefined || officialId === null || officialId === "") return [];
+    const impacts = normalizeWorkImpacts(firstValue(row, ["impacts", "impact", "afectacion", "afectació", "affectation"]));
+    return [{
+      officialId: String(officialId),
+      location: firstValue(row, ["location", "address", "direccion", "adreca", "ubicacion", "ubicació"]) ?? null,
+      description: firstValue(row, ["description", "descripcion", "descripcio", "descripció"]) ?? null,
+      startDate: firstValue(row, ["startDate", "start_date", "fecha_inicio", "data_inici"]) ?? null,
+      endDate: firstValue(row, ["endDate", "end_date", "fecha_fin", "data_fi"]) ?? null,
+      impacts: impacts.length ? impacts : [],
+      latitude: Number.isFinite(Number(firstValue(row, ["latitude", "lat", "y"]))) ? Number(firstValue(row, ["latitude", "lat", "y"])) : null,
+      longitude: Number.isFinite(Number(firstValue(row, ["longitude", "lon", "lng", "x"]))) ? Number(firstValue(row, ["longitude", "lon", "lng", "x"])) : null,
+      observedAt: firstValue(row, ["observedAt", "observed_at", "timestamp", "data_actualitzacio"]) ?? null,
+      publishedAt: firstValue(row, ["publishedAt", "published_at", "hora_publicacio", "publicationTime"]) ?? null
+    }];
+  });
+  return createWorksLayerResult({
+    observations: tracker.mark(observations),
+    publishedAt: feed?.publishedAt ?? feed?.published_at ?? feed?.updatedAt ?? null,
+    source: feed?.source ?? WORKS_CANONICAL_SOURCE
+  }, now);
+}
+
+export function filterWorksObservationsByBarrio(result, barrio) {
+  if (!barrio?.geometry) return { ...result, observations: [] };
+  return {
+    ...result,
+    observations: (result?.observations ?? []).filter(({ longitude, latitude }) =>
+      longitude === null || latitude === null || pointInBarrio([longitude, latitude], barrio))
   };
 }

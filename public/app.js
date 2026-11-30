@@ -1,5 +1,5 @@
 import { barrios } from "../src/fixtures/barrios.js";
-import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio } from "../src/domain.js";
+import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
 
 const store = createSelectionStore();
 const select = document.querySelector("#barrio");
@@ -12,6 +12,7 @@ const MAP_BOUNDS = Object.freeze({ minLongitude: 2.08, maxLongitude: 2.25, minLa
 let bicingResult = null;
 let airResult = null;
 let trafficResult = null;
+let worksResult = null;
 let bicingTimer = null;
 
 for (const district of [...new Set(barrios.map((barrio) => barrio.district))]) {
@@ -45,23 +46,56 @@ function render(id, isRemembered = false) {
           ? Promise.resolve(airResult)
         : layer === "traffic" && trafficResult
           ? Promise.resolve(trafficResult)
+        : layer === "works" && worksResult
+          ? Promise.resolve(worksResult)
         : seam.query({ barrioId: barrio.id, layer });
       resultPromise.then((result) => {
       const displayResult = layer === "bicing"
         ? filterBicingObservationsByBarrio(result, barrio)
         : layer === "air" ? filterAirObservationsByBarrio(result, barrio)
-          : layer === "traffic" ? filterTrafficObservationsByBarrio(result, barrio) : result;
+          : layer === "traffic" ? filterTrafficObservationsByBarrio(result, barrio)
+            : layer === "works" ? filterWorksObservationsByBarrio(result, barrio) : result;
       card.classList.toggle("stale", displayResult.status === DATA_STATUS.STALE);
       card.querySelector("p").textContent = describeDataStatus(displayResult);
-      card.querySelector("small").textContent = displayResult.observations.length
-        ? `${displayResult.observations.length} ${layer === "traffic" ? "Tramo(s)" : "estación(es)"} · ${displayResult.publishedAt ?? "sin hora publicada"} · ${displayResult.source ?? "Fuente canónica no publicada"}`
-        : "No hay observaciones para mostrar.";
+       card.querySelector("small").textContent = displayResult.observations.length
+         ? `${displayResult.observations.length} ${layer === "traffic" ? "Tramo(s)" : layer === "works" ? "obra(s)" : "estación(es)"} · ${displayResult.publishedAt ?? "sin hora publicada"} · ${displayResult.source ?? "Fuente canónica no publicada"}`
+         : "No hay observaciones para mostrar.";
       if (layer === "bicing") renderBicingMarkers(result, displayResult);
       if (layer === "air") renderAirMarkers(displayResult);
-      if (layer === "traffic") renderTraffic(displayResult);
+       if (layer === "traffic") renderTraffic(displayResult);
+       if (layer === "works") renderWorks(displayResult);
     });
     return card;
   }));
+}
+
+function published(value) {
+  return value === null || value === undefined || value === "" ? "No publicado" : value;
+}
+
+function renderWorks(selectedResult) {
+  const container = document.querySelector("#works-markers");
+  const details = document.querySelector("#works-details");
+  container.replaceChildren();
+  details.replaceChildren();
+  details.hidden = !document.querySelector("#works-toggle").checked || !selectedResult?.observations?.length;
+  if (details.hidden) return;
+  selectedResult.observations.forEach((work) => {
+    const item = document.createElement("article");
+    item.className = `work ${work.isNew ? "work-new" : ""}`;
+    const impact = work.impacts.length ? work.impacts.join(" y ") : "No publicado";
+    item.innerHTML = `<strong>${published(work.location)}</strong><span>${published(work.description)}</span><span>Inicio: ${published(work.startDate)} · Fin: ${published(work.endDate)}</span><span>Afectación: ${impact}</span><small>${work.isNew ? "Obra nueva · " : ""}${selectedResult.status === DATA_STATUS.STALE ? "⚠ Dato desactualizado · " : ""}${published(work.publishedAt ?? selectedResult.publishedAt)} · ${published(selectedResult.source)}</small>`;
+    details.append(item);
+    if (work.latitude === null || work.longitude === null) return;
+    const marker = document.createElement("button");
+    marker.className = "work-marker";
+    marker.style.left = `${(work.longitude - MAP_BOUNDS.minLongitude) / (MAP_BOUNDS.maxLongitude - MAP_BOUNDS.minLongitude) * 100}%`;
+    marker.style.top = `${(MAP_BOUNDS.maxLatitude - work.latitude) / (MAP_BOUNDS.maxLatitude - MAP_BOUNDS.minLatitude) * 100}%`;
+    marker.textContent = work.isNew ? "N" : "•";
+    marker.title = `${published(work.location)}: ${published(work.description)}`;
+    marker.setAttribute("aria-label", marker.title);
+    container.append(marker);
+  });
 }
 
 function formatDistance(distanceKm) {
@@ -144,6 +178,17 @@ async function refreshTraffic() {
   const selected = store.read();
   const barrio = selected && barrios.find((item) => item.id === selected);
   renderTraffic(barrio ? filterTrafficObservationsByBarrio(trafficResult, barrio) : trafficResult);
+}
+
+async function refreshWorks() {
+  try {
+    const response = await fetch("/api/works");
+    worksResult = await response.json();
+  } catch {
+    if (!worksResult) worksResult = { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null };
+  }
+  const selected = store.read();
+  if (selected) render(selected);
 }
 
 function renderBicingMarkers(result, selectedResult = result) {
@@ -240,6 +285,13 @@ document.querySelector("#traffic-toggle").addEventListener("change", async (even
   const selected = store.read();
   const barrio = selected && barrios.find((item) => item.id === selected);
   renderTraffic(barrio ? filterTrafficObservationsByBarrio(trafficResult, barrio) : trafficResult);
+});
+
+document.querySelector("#works-toggle").addEventListener("change", async (event) => {
+  if (event.target.checked && !worksResult) await refreshWorks();
+  const selected = store.read();
+  const barrio = selected && barrios.find((item) => item.id === selected);
+  renderWorks(barrio ? filterWorksObservationsByBarrio(worksResult, barrio) : worksResult);
 });
 
 document.querySelector("#locate").addEventListener("click", () => {

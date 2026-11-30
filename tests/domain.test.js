@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { barrios } from "../src/fixtures/barrios.js";
-import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createAirQualityLayerResult, createBicingLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, createTrafficLayerResult, normalizeTrafficFeed, filterTrafficObservationsByBarrio, TRAFFIC_STATES } from "../src/domain.js";
+import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createAirQualityLayerResult, createBicingLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, createTrafficLayerResult, normalizeTrafficFeed, filterTrafficObservationsByBarrio, TRAFFIC_STATES, normalizeWorksFeed, createWorksTracker, WORKS_IMPACTS, WORKS_STALE_AFTER_MS } from "../src/domain.js";
 
 test("expone exactamente los 73 barrios con geometría oficial versionada", () => {
   assert.equal(barrios.length, 73);
@@ -170,4 +170,63 @@ test("fallo de tráfico sin observación previa devuelve no disponible", () => {
     publishedAt: null,
     source: null
   });
+});
+
+test("normaliza obras sin adivinar campos ausentes y conserva procedencia", () => {
+  const result = normalizeWorksFeed({
+    source: "fuente oficial de obras",
+    published_at: "2026-01-02T10:00:00Z",
+    data: [{
+      id: "obra-1",
+      direccion: "Carrer de Mallorca, 100",
+      descripcion: "Reparación de pavimento",
+      fecha_inicio: "2026-01-03",
+      afectacion: "calzada"
+    }]
+  }, Date.parse("2026-01-02T10:00:00Z"));
+
+  assert.equal(result.status, DATA_STATUS.AVAILABLE);
+  assert.deepEqual(result.observations[0], {
+    officialId: "obra-1",
+    location: "Carrer de Mallorca, 100",
+    description: "Reparación de pavimento",
+    startDate: "2026-01-03",
+    endDate: null,
+    impacts: ["calzada"],
+    latitude: null,
+    longitude: null,
+    observedAt: null,
+    publishedAt: null,
+    isNew: true
+  });
+  assert.equal(result.source, "fuente oficial de obras");
+  assert.deepEqual(WORKS_IMPACTS, ["calzada", "acera", "ambas"]);
+});
+
+test("una obra nueva depende del ID oficial, no de su presencia consecutiva", () => {
+  const tracker = createWorksTracker();
+  const first = normalizeWorksFeed({ publishedAt: "2026-01-02T10:00:00Z", data: [{ id: "obra-1" }] }, Date.parse("2026-01-02T10:00:00Z"), tracker);
+  const absent = normalizeWorksFeed({ publishedAt: "2026-01-02T11:00:00Z", data: [] }, Date.parse("2026-01-02T11:00:00Z"), tracker);
+  const again = normalizeWorksFeed({ publishedAt: "2026-01-02T12:00:00Z", data: [{ id: "obra-1" }] }, Date.parse("2026-01-02T12:00:00Z"), tracker);
+
+  assert.equal(first.observations[0].isNew, true);
+  assert.equal(absent.observations.length, 0);
+  assert.equal(again.observations[0].isNew, false);
+});
+
+test("las obras de más de 24 horas siguen visibles como desactualizadas", () => {
+  const result = normalizeWorksFeed({
+    publishedAt: "2026-01-01T09:59:59Z",
+    data: [{ id: "obra-1", afectacion: "acera y calzada" }]
+  }, Date.parse("2026-01-02T10:00:00Z"));
+
+  assert.equal(result.status, DATA_STATUS.STALE);
+  assert.equal(WORKS_STALE_AFTER_MS, 24 * 60 * 60 * 1000);
+  assert.deepEqual(result.observations[0].impacts, ["ambas"]);
+});
+
+test("una fuente correcta sin obras se distingue de una falta técnica", () => {
+  const result = normalizeWorksFeed({ publishedAt: "2026-01-02T10:00:00Z", data: [] }, Date.parse("2026-01-02T10:00:00Z"));
+  assert.equal(result.status, DATA_STATUS.AVAILABLE);
+  assert.deepEqual(result.observations, []);
 });
