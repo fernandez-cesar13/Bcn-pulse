@@ -1,11 +1,14 @@
 import { createServer } from "node:http";
+import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { extname, join, normalize } from "node:path";
+import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AIR_CANONICAL_SOURCE, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, WORKS_CANONICAL_SOURCE, DATA_STATUS, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed, normalizeWorksFeed, createWorksTracker, createWorksLayerResult, createHistoricalStore, queryHistorical, filterAirObservationsByBarrio, filterWorksObservationsByBarrio } from "./src/domain.js";
 import { barrios } from "./src/fixtures/barrios.js";
 import { ALERT_CONDITIONS, createAlertService } from "./src/alerts.js";
 import { createRetryPolicy } from "./src/operations.js";
+import { createSQLiteStateStore } from "./src/storage.js";
+import { createSmtpTransport } from "./src/email.js";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
@@ -18,14 +21,18 @@ let lastAirResult = null;
 let lastTrafficResult = null;
 let lastWorksResult = null;
 const worksTracker = createWorksTracker();
-const historicalStore = createHistoricalStore();
+const databaseFile = process.env.SQLITE_PATH ?? join(root, "data", "bcn-pulse.sqlite");
+mkdirSync(dirname(databaseFile), { recursive: true });
+const alertPersistence = createSQLiteStateStore(databaseFile, "alerts");
+const historyPersistence = createSQLiteStateStore(databaseFile, "history");
+const historicalStore = createHistoricalStore({ persistence: historyPersistence });
+const emailTransport = process.env.SMTP_HOST
+  ? createSmtpTransport()
+  : async () => { throw new Error("SMTP no configurado"); };
 const alertService = createAlertService({
   appUrl: process.env.APP_URL ?? "http://localhost:4173",
-  sendEmail: async (message) => {
-    // The transport is deliberately an adapter: production can replace this
-    // with an SMTP/provider implementation without changing alert semantics.
-    if (process.env.ALERT_EMAIL_LOG === "true") console.log(JSON.stringify(message));
-  }
+  sendEmail: emailTransport,
+  persistence: alertPersistence
 });
 const sourceRetryPolicy = createRetryPolicy({
   retries: Number(process.env.SOURCE_RETRIES ?? 2),
@@ -117,6 +124,16 @@ function alertAction(request, response, action) {
   } catch {
     return json(response, 400, { error: "Acción de Alerta no válida" });
   }
+}
+
+async function unsubscribePage(request, response) {
+  const url = new URL(request.url, "http://localhost");
+  const action = url.pathname === "/unsubscribe-all" ? "unsubscribe-all" : "unsubscribe";
+  const file = join(root, "public", "unsubscribe.html");
+  response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+  response.end((await readFile(file, "utf8"))
+    .replaceAll("__UNSUBSCRIBE_ACTION__", action)
+    .replaceAll("__UNSUBSCRIBE_TOKEN__", JSON.stringify(url.searchParams.get("token") ?? "")));
 }
 
 async function bicingResponse(response) {
@@ -217,6 +234,7 @@ createServer(async (request, response) => {
   if (pathname === "/api/alerts/verify" && request.method === "GET") return alertAction(request, response, "verify");
   if (pathname === "/api/alerts/unsubscribe" && request.method === "GET") return alertAction(request, response, "unsubscribe");
   if (pathname === "/api/alerts/unsubscribe-all" && request.method === "GET") return alertAction(request, response, "unsubscribe-all");
+  if ((pathname === "/unsubscribe" || pathname === "/unsubscribe-all") && request.method === "GET") return unsubscribePage(request, response);
   if (pathname === "/api/bicing") return bicingResponse(response);
   if (pathname === "/api/air") return airResponse(response);
   if (pathname === "/api/traffic") return trafficResponse(response);

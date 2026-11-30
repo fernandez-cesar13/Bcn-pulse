@@ -8,6 +8,11 @@ test("expone exactamente los 73 barrios con geometría oficial versionada", () =
   assert.ok(barrios.every((barrio) => barrio.id && barrio.name && barrio.geometryVersion && barrio.geometry && barrio.geometrySource));
 });
 
+test("los códigos de barrio siguen el formato bcn-DD-BB", () => {
+  assert.equal(barrios[0].id, "bcn-01-01");
+  assert.ok(barrios.every((barrio) => /^bcn-\d{2}-\d{2}$/.test(barrio.id)));
+});
+
 test("la selección se conserva localmente y rechaza barrios desconocidos", () => {
   const values = new Map();
   const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
@@ -61,7 +66,12 @@ test("normaliza el estado GBFS oficial junto con la información de estaciones",
     data: { stations: [{ station_id: "1", name: "Plaça Catalunya", lat: 41.387, lon: 2.17 }] }
   }, {
     last_updated: 1767340740,
-    data: { stations: [{ station_id: "1", num_bikes_available_types: { mechanical: 3, ebike: 2 }, num_docks_available: 7, last_reported: 1767340740 }] }
+    data: { stations: [{ station_id: "1", vehicle_types_available: [
+      { vehicle_type_id: "ICONIC", count: 2 },
+      { vehicle_type_id: "FIT", count: 1 },
+      { vehicle_type_id: "BOOST", count: 1 },
+      { vehicle_type_id: "EFIT", count: 1 }
+    ], num_docks_available: 7, last_reported: 1767340740 }] }
   }, 1767340740 * 1000);
 
   assert.equal(result.status, DATA_STATUS.AVAILABLE);

@@ -24,7 +24,7 @@ export const barrios = namesByDistrict.flatMap(([district, names], districtIndex
       if (!feature) throw new Error(`Official geometry not found for ${name}`);
       return { geometry: feature.geometry };
     })(),
-    id: `bcn-${String(districtIndex + 1).padStart(2, "0")}-${String(index + 1).padStart(2, "2")}`,
+    id: `bcn-${String(districtIndex + 1).padStart(2, "0")}-${String(index + 1).padStart(2, "0")}`,
     name,
     district,
     geometryVersion: BARRIOS_VERSION,

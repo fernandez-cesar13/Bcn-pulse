@@ -8,7 +8,7 @@ export const DATA_STATUS = Object.freeze({
 
 export const BICING_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 export const BICING_STALE_AFTER_MS = 10 * 60 * 1000;
-export const BICING_CANONICAL_SOURCE = "https://api.bsmsa.eu/ext/api/bsm/gbfs/v2/en/";
+export const BICING_CANONICAL_SOURCE = "https://barcelona.publicbikesystem.net/customer/gbfs/v2/en/";
 export const AIR_STALE_AFTER_MS = 60 * 60 * 1000;
 export const AIR_CANONICAL_SOURCE = "https://mediambient.gencat.cat/ca/05_ambits_dactuacio/atmosfera/qualitat_de_laire/";
 export const TRAFFIC_STALE_AFTER_MS = 15 * 60 * 1000;
@@ -59,8 +59,10 @@ export function createPublicDataSeam(fixtures = {}) {
  * the process. A publisher's history is kept alongside BCN Pulse captures;
  * the origin on each point makes the distinction visible to consumers.
  */
-export function createHistoricalStore() {
+export function createHistoricalStore({ persistence = null } = {}) {
   const entries = new Map(HISTORY_LAYERS.map((layer) => [layer, []]));
+  const stored = persistence?.load();
+  stored?.forEach(({ layer, values }) => entries.set(layer, values));
   return {
     record(layer, result, { capturedAt = new Date().toISOString() } = {}) {
       if (!HISTORY_LAYERS.includes(layer)) throw new Error("Unknown layer");
@@ -79,6 +81,7 @@ export function createHistoricalStore() {
         capturedAt
       }));
       entries.get(layer).push(...published, ...captured);
+      persistence?.save([...entries.entries()].map(([entryLayer, values]) => ({ layer: entryLayer, values })));
       return [...published, ...captured];
     },
     entries(layer) {
@@ -314,6 +317,24 @@ export function normalizeAirQualityFeed(feed, now = Date.now()) {
 
 export const normalizeAirQualityFeeds = normalizeAirQualityFeed;
 
+function countBicingVehicleTypes(station, kind) {
+  const available = station?.vehicle_types_available;
+  if (Array.isArray(available)) {
+    const electricIds = new Set(["BOOST", "EFIT", "ELECTRIC", "E_BIKE", "EBIKE", "ELECTRIC_BIKE"]);
+    const mechanicalIds = new Set(["ICONIC", "FIT", "MECHANICAL", "BIKE"]);
+    const ids = kind === "electric" ? electricIds : mechanicalIds;
+    return available.reduce((total, vehicle) => {
+      const id = String(vehicle?.vehicle_type_id ?? "").toUpperCase();
+      return total + (ids.has(id) ? Number(vehicle.count) || 0 : 0);
+    }, 0);
+  }
+
+  const types = station?.num_bikes_available_types ?? {};
+  return kind === "electric"
+    ? Number(types.ebike ?? types.electric ?? 0)
+    : Number(types.mechanical ?? station?.num_bikes_available ?? 0);
+}
+
 export function normalizeBicingFeeds(stationInformation, stationStatus, now = Date.now()) {
   const stations = new Map((stationInformation?.data?.stations ?? []).map((station) => [String(station.station_id), station]));
   const observations = (stationStatus?.data?.stations ?? []).flatMap((station) => {
@@ -324,8 +345,8 @@ export function normalizeBicingFeeds(stationInformation, stationStatus, now = Da
       name: metadata.name,
       latitude: metadata.lat,
       longitude: metadata.lon,
-      mechanicalBikes: Number(station.num_bikes_available_types?.mechanical ?? station.num_bikes_available ?? 0),
-      electricBikes: Number(station.num_bikes_available_types?.ebike ?? station.num_bikes_available_types?.electric ?? 0),
+      mechanicalBikes: countBicingVehicleTypes(station, "mechanical"),
+      electricBikes: countBicingVehicleTypes(station, "electric"),
       docksAvailable: Number(station.num_docks_available ?? 0),
       observedAt: station.last_reported ? new Date(Number(station.last_reported) * 1000).toISOString() : null
     }];

@@ -39,7 +39,8 @@ export function createAlertService({
   now = () => new Date(),
   sendEmail = async () => {},
   appUrl = "http://localhost:4173",
-  verificationTtlMs = DEFAULT_VERIFICATION_TTL_MS
+  verificationTtlMs = DEFAULT_VERIFICATION_TTL_MS,
+  persistence = null
 } = {}) {
   const subscribers = new Map();
   const alerts = new Map();
@@ -48,9 +49,27 @@ export function createAlertService({
   const suppressions = new Set();
   const workIdsByAlert = new Map();
 
+  const save = () => persistence?.save({
+    subscribers: [...subscribers.values()],
+    alerts: [...alerts.values()],
+    verificationTokens: [...verificationTokens.entries()],
+    bounceTokens: [...bounceTokens.entries()],
+    suppressions: [...suppressions],
+    workIdsByAlert: [...workIdsByAlert.entries()].map(([id, ids]) => [id, [...ids]])
+  });
+  const stored = persistence?.load();
+  if (stored) {
+    stored.subscribers?.forEach((item) => subscribers.set(item.key, item));
+    stored.alerts?.forEach((item) => alerts.set(item.id, item));
+    stored.verificationTokens?.forEach(([token, item]) => verificationTokens.set(token, item));
+    stored.bounceTokens?.forEach(([token, item]) => bounceTokens.set(token, item));
+    stored.suppressions?.forEach((key) => suppressions.add(key));
+    stored.workIdsByAlert?.forEach(([id, ids]) => workIdsByAlert.set(id, new Set(ids)));
+  }
+
   const verificationUrl = (token) => `${appUrl}/api/alerts/verify?token=${encodeURIComponent(token)}`;
-  const unsubscribeUrl = (token) => `${appUrl}/api/alerts/unsubscribe?token=${encodeURIComponent(token)}`;
-  const allUnsubscribeUrl = (token) => `${appUrl}/api/alerts/unsubscribe-all?token=${encodeURIComponent(token)}`;
+  const unsubscribeUrl = (token) => `${appUrl}/unsubscribe?token=${encodeURIComponent(token)}`;
+  const allUnsubscribeUrl = (token) => `${appUrl}/unsubscribe-all?token=${encodeURIComponent(token)}`;
 
   function alertFor(id) {
     const alert = alerts.get(id);
@@ -77,6 +96,7 @@ export function createAlertService({
         subscriberKey: key, barrioId: input.barrioId, condition: input.condition,
         expiresAt: new Date(now()).getTime() + verificationTtlMs
       });
+      save();
       await sendEmail({
         kind: "verification",
         to: email,
@@ -108,6 +128,7 @@ export function createAlertService({
     if (!duplicate) alerts.set(alert.id, alert);
     const subscriber = subscribers.get(entry.subscriberKey);
     subscriber.verified = true;
+    save();
     return { verified: true, alertCount: duplicate ? 0 : 1 };
   }
 
@@ -152,6 +173,7 @@ export function createAlertService({
     // Reserve the daily slot before awaiting an external transport. This
     // prevents concurrent feed refreshes from sending duplicate messages.
     alert.lastSentDay = currentDay;
+    save();
     await sendEmail({
       kind: "alert", to: subscriber.email, alertId: alert.id, text, detected,
       unsubscribeToken, allUnsubscribeToken: allToken
@@ -172,6 +194,7 @@ export function createAlertService({
     }
     subscribers.delete(subscriber.key);
     suppressions.add(subscriber.key);
+    save();
     return true;
   }
 
@@ -187,12 +210,14 @@ export function createAlertService({
       }
       if (subscriber) subscriber.allUnsubscribeToken = null;
     }
+    save();
     return true;
   }
 
   function recordPermanentBounce(alertId) {
     const alert = alertFor(alertId);
     alert.status = "paused";
+    save();
     return true;
   }
 
@@ -210,6 +235,7 @@ export function createAlertService({
     if (!entry || new Date(now()).getTime() >= entry.expiresAt) throw new Error("Invalid reactivation token");
     const alert = alertFor(entry.alertId);
     alert.status = "active";
+    save();
     return { ...alert };
   }
 

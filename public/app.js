@@ -1,4 +1,5 @@
 import { barrios } from "../src/fixtures/barrios.js";
+import { createMapProjection } from "../src/map.js";
 import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
 import { createLanguageStore, translate } from "../src/i18n.js";
 
@@ -33,7 +34,7 @@ let layers = [
   [t("layer.bicing"), "bicing"], [t("layer.air"), "air"], [t("layer.traffic"), "traffic"], [t("layer.works"), "works"]
 ];
 const seam = createPublicDataSeam();
-const MAP_BOUNDS = Object.freeze({ minLongitude: 2.08, maxLongitude: 2.25, minLatitude: 41.32, maxLatitude: 41.47 });
+const mapProjection = createMapProjection(barrios);
 let bicingResult = null;
 let airResult = null;
 let trafficResult = null;
@@ -395,8 +396,9 @@ function renderWorks(selectedResult) {
     if (work.latitude === null || work.longitude === null) return;
     const marker = document.createElement("button");
     marker.className = "work-marker";
-    marker.style.left = `${(work.longitude - MAP_BOUNDS.minLongitude) / (MAP_BOUNDS.maxLongitude - MAP_BOUNDS.minLongitude) * 100}%`;
-    marker.style.top = `${(MAP_BOUNDS.maxLatitude - work.latitude) / (MAP_BOUNDS.maxLatitude - MAP_BOUNDS.minLatitude) * 100}%`;
+    const position = mapProjection.project([work.longitude, work.latitude]);
+    marker.style.left = `${position.x}%`;
+    marker.style.top = `${position.y}%`;
     marker.textContent = work.isNew ? "N" : "•";
     marker.title = `${published(work.location)}: ${published(work.description)}`;
     marker.setAttribute("aria-label", marker.title);
@@ -431,8 +433,9 @@ function renderAirMarkers(selectedResult) {
     details.append(item);
     const marker = document.createElement("button");
     marker.className = "air-marker";
-    marker.style.left = `${(station.longitude - MAP_BOUNDS.minLongitude) / (MAP_BOUNDS.maxLongitude - MAP_BOUNDS.minLongitude) * 100}%`;
-    marker.style.top = `${(MAP_BOUNDS.maxLatitude - station.latitude) / (MAP_BOUNDS.maxLatitude - MAP_BOUNDS.minLatitude) * 100}%`;
+    const position = mapProjection.project([station.longitude, station.latitude]);
+    marker.style.left = `${position.x}%`;
+    marker.style.top = `${position.y}%`;
     const normalizedCategory = String(station.category ?? "").toLowerCase();
     marker.textContent = normalizedCategory === "buena" || normalizedCategory === "bona" ? "✓" : normalizedCategory === "regular" ? "!" : normalizedCategory === "mala" || normalizedCategory === "dolenta" ? "×" : "?";
     marker.title = `${station.name}: ${category}${station.isReference ? ` · zona de referencia, a ${formatDistance(station.distanceKm)}` : ""}`;
@@ -456,7 +459,10 @@ function renderTraffic(selectedResult) {
     const coordinates = tramo.geometry?.type === "LineString" ? tramo.geometry.coordinates : [];
     if (coordinates.length < 2) return;
     const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-    line.setAttribute("points", coordinates.map(([longitude, latitude]) => `${(longitude - MAP_BOUNDS.minLongitude) / (MAP_BOUNDS.maxLongitude - MAP_BOUNDS.minLongitude) * 100},${(MAP_BOUNDS.maxLatitude - latitude) / (MAP_BOUNDS.maxLatitude - MAP_BOUNDS.minLatitude) * 100}`).join(" "));
+    line.setAttribute("points", coordinates.map((coordinate) => {
+      const position = mapProjection.project(coordinate);
+      return `${position.x},${position.y}`;
+    }).join(" "));
     line.setAttribute("class", `traffic-line traffic-${tramo.state}`);
     line.setAttribute("aria-label", `${tramo.name}: ${tramo.state}`);
     svg.append(line);
@@ -512,8 +518,9 @@ function renderBicingMarkers(result, selectedResult = result) {
   });
   const groups = new Map();
   result.observations.forEach((station) => {
-    const left = Math.round((station.longitude - MAP_BOUNDS.minLongitude) / (MAP_BOUNDS.maxLongitude - MAP_BOUNDS.minLongitude) * 100);
-    const top = Math.round((MAP_BOUNDS.maxLatitude - station.latitude) / (MAP_BOUNDS.maxLatitude - MAP_BOUNDS.minLatitude) * 100);
+    const position = mapProjection.project([station.longitude, station.latitude]);
+    const left = Math.round(position.x);
+    const top = Math.round(position.y);
     const key = `${left},${top}`;
     groups.set(key, [...(groups.get(key) ?? []), station]);
   });
@@ -578,13 +585,12 @@ async function loadAllLayers() {
 function drawOfficialMap() {
   const svg = document.querySelector("#barrio-map");
   const ringsFor = (geometry) => geometry.type === "Polygon" ? geometry.coordinates : geometry.coordinates.flat();
-  const allPoints = barrios.flatMap(({ geometry }) => ringsFor(geometry)).flat();
-  const xs = allPoints.map(([x]) => x), ys = allPoints.map(([, y]) => y);
-  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
-  const project = ([x, y]) => `${((x - minX) / (maxX - minX) * 100).toFixed(2)},${(100 - (y - minY) / (maxY - minY) * 100).toFixed(2)}`;
   barrios.forEach(({ geometry, name }) => ringsFor(geometry).forEach((ring) => {
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", `M ${ring.map(project).join(" L ")} Z`);
+    path.setAttribute("d", `M ${ring.map((coordinate) => {
+      const position = mapProjection.project(coordinate);
+      return `${position.x.toFixed(2)},${position.y.toFixed(2)}`;
+    }).join(" L ")} Z`);
     path.setAttribute("aria-label", name);
     svg.append(path);
   }));

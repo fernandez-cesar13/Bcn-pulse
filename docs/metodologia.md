@@ -6,7 +6,7 @@ BCN Pulse consulta datos oficiales de Barcelona y los muestra por **Barrio** sin
 
 | Capa | Fuente canónica | Cobertura | Frecuencia objetivo |
 |---|---|---|---|
-| Bicing | [GBFS Bicing](https://api.bsmsa.eu/ext/api/bsm/gbfs/v2/en/) | estaciones publicadas por Bicing | 5 minutos |
+| Bicing | [GBFS Bicing](https://barcelona.publicbikesystem.net/customer/gbfs/v2/en/) | estaciones publicadas por Bicing | 5 minutos |
 | Calidad del aire | [Generalitat de Catalunya](https://mediambient.gencat.cat/ca/05_ambits_dactuacio/atmosfera/qualitat_de_laire/) | estaciones oficiales; estación cercana como zona de referencia | según publicación |
 | Tráfico | [Open Data Barcelona](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/itineraris) | Tramos publicados | según publicación |
 | Obras | [Open Data Barcelona](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres) | obras publicadas | según publicación |

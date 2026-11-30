@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chooseLanguage, createLanguageStore, translations } from "../src/i18n.js";
 import { createRetryPolicy } from "../src/operations.js";
+import { barrios } from "../src/fixtures/barrios.js";
+import { createMapProjection } from "../src/map.js";
 
 test("elige Catalán o Castellano según el navegador y usa Castellano como fallback", () => {
   assert.equal(chooseLanguage("ca-ES"), "ca");
@@ -43,4 +45,15 @@ test("los reintentos tienen un máximo y no reintentan tras un éxito", async ()
     return "ok";
   });
   assert.deepEqual(success, { ok: true, attempts: 1, value: "ok" });
+});
+
+test("los marcadores y las geometrías usan la misma proyección oficial", () => {
+  const projection = createMapProjection(barrios);
+  const coordinate = [2.17, 41.385];
+  const projected = projection.project(coordinate);
+
+  assert.deepEqual(projected, {
+    x: 66.96575913373204,
+    y: 55.06948607413913
+  });
 });

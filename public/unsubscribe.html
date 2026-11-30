@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCN Pulse · Baja de Alertas</title>
+  <link rel="stylesheet" href="/public/styles.css">
+</head>
+<body>
+  <main class="alerts-panel" style="max-width: 42rem; margin: 8rem auto">
+    <p class="eyebrow">BCN Pulse</p>
+    <h1 id="title">Procesando la baja…</h1>
+    <p id="message">Tu solicitud se está procesando.</p>
+    <a class="button button-dark" href="/">Volver a BCN Pulse</a>
+  </main>
+  <script>
+    const action = "__UNSUBSCRIBE_ACTION__";
+    const token = __UNSUBSCRIBE_TOKEN__;
+    fetch(`/api/alerts/${action}?token=${encodeURIComponent(token)}`)
+      .then(async (response) => {
+        const result = await response.json();
+        document.querySelector("#title").textContent = result.removed
+          ? "Baja confirmada"
+          : "Enlace no válido";
+        document.querySelector("#message").textContent = result.removed
+          ? action === "unsubscribe-all" ? "Hemos cancelado todas tus Alertas." : "Hemos cancelado esta Alerta."
+          : "El enlace ha caducado o ya se ha utilizado.";
+      })
+      .catch(() => { document.querySelector("#title").textContent = "No se pudo procesar la baja"; });
+  </script>
+</body>
+</html>
