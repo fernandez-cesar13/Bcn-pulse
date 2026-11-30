@@ -1,4 +1,7 @@
 import { barrios } from "./fixtures/barrios.js";
+import { observationsFromAirFeed } from "./air-quality.js";
+
+export { ICQA_TABLE_VERSION, AIR_CALCULATED_PROVENANCE, describeAirCategory, airReadingActivatesBadAlert } from "./air-quality.js";
 
 export const DATA_STATUS = Object.freeze({
   AVAILABLE: "available",
@@ -266,10 +269,24 @@ export function createBicingLayerResult(payload, now = Date.now()) {
 }
 
 /*
- * The official air-quality index and its thresholds belong to the publisher.
- * Deliberately do not derive a category from pollutant values here: a source
- * can change its index methodology without BCN Pulse silently changing it.
+ * Staleness only. Official categories are applied in normalizeAirQualityFeed
+ * from the versioned ICQA table (icqa-generalitat-2022-consulted-2026-11-30),
+ * and only for pollutants whose temporal basis is defined. A category already
+ * published by the canonical source is not recalculated here.
  */
+function publishedInstant(value) {
+  if (!value) return null;
+  const endOfCivilDay = String(value).match(/^(\d{4}-\d{2}-\d{2})T24:00:00$/);
+  if (endOfCivilDay) {
+    const start = new Date(`${endOfCivilDay[1]}T00:00:00`);
+    if (Number.isNaN(start.getTime())) return null;
+    start.setDate(start.getDate() + 1);
+    return start.getTime();
+  }
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 export function createAirQualityLayerResult(payload, now = Date.now()) {
   if (!payload || !Array.isArray(payload.observations) || payload.observations.length === 0) {
     return {
@@ -281,12 +298,12 @@ export function createAirQualityLayerResult(payload, now = Date.now()) {
   }
 
   const publishedAt = payload.publishedAt ?? null;
-  const latestTimestamp = publishedAt ?? payload.observations
-    .map((observation) => observation.observedAt)
-    .filter(Boolean)
-    .sort()
-    .at(-1);
-  const age = latestTimestamp ? now - Date.parse(latestTimestamp) : Number.POSITIVE_INFINITY;
+  const published = publishedInstant(publishedAt);
+  const observed = payload.observations
+    .map((observation) => publishedInstant(observation.observedAt))
+    .filter((value) => value !== null);
+  const latest = published ?? (observed.length ? Math.max(...observed) : null);
+  const age = latest === null ? Number.POSITIVE_INFINITY : now - latest;
 
   return {
     ...payload,
@@ -301,30 +318,12 @@ function firstValue(record, names) {
 }
 
 export function normalizeAirQualityFeed(feed, now = Date.now()) {
-  const rows = feed?.observations ?? feed?.data?.observations ?? feed?.data ?? [];
-  const observations = (Array.isArray(rows) ? rows : []).flatMap((row) => {
-    const latitude = Number(firstValue(row, ["latitude", "lat", "y"]));
-    const longitude = Number(firstValue(row, ["longitude", "lon", "lng", "x"]));
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
-
-    const category = firstValue(row, ["category", "qualityCategory", "qualitat", "indexCategory"]);
-    return [{
-      stationId: String(firstValue(row, ["stationId", "station_id", "codi", "id"]) ?? ""),
-      name: firstValue(row, ["name", "stationName", "nom", "estacio"]) ?? "Estación sin nombre",
-      latitude,
-      longitude,
-      category: category ?? null,
-      index: firstValue(row, ["index", "airQualityIndex", "ica", "valueIndex"]) ?? null,
-      values: row.values ?? row.pollutants ?? {},
-      observedAt: firstValue(row, ["observedAt", "observed_at", "timestamp", "data"]) ?? null
-    }];
-  });
-  const publishedAt = feed?.publishedAt ?? feed?.published_at ?? feed?.updatedAt ?? null;
+  const publishedAt = Array.isArray(feed) ? null : feed?.publishedAt ?? feed?.published_at ?? feed?.updatedAt ?? null;
   return createAirQualityLayerResult({
-    observations,
-    history: feed?.history ?? feed?.historicalObservations ?? [],
+    observations: observationsFromAirFeed(feed),
+    history: Array.isArray(feed) ? [] : feed?.history ?? feed?.historicalObservations ?? [],
     publishedAt,
-    source: feed?.source ?? AIR_CANONICAL_SOURCE
+    source: Array.isArray(feed) ? AIR_CANONICAL_SOURCE : feed?.source ?? AIR_CANONICAL_SOURCE
   }, now);
 }
 

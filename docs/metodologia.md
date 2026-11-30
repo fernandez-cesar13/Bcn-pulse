@@ -13,6 +13,8 @@ BCN Pulse consulta datos oficiales de Barcelona y los muestra por **Barrio** sin
 
 Cada observación conserva la fuente y la hora publicada. Si la fuente no publica hora, se muestra “hora no disponible”; nunca se sustituye por la hora de recepción.
 
+La categoría de una estación de medición se calcula con la tabla ICQA de la Generalitat consultada el 30-11-2026 (`icqa-generalitat-2022-consulted-2026-11-30`), solo para contaminantes cuya base temporal está definida. No es una categoría publicada por la Generalitat. PM10, PM2,5 y O₃ no se clasifican a partir de horas sueltas. Si falta el valor, la unidad no coincide o el número cae en un hueco de la tabla, no se inventa categoría ni índice. El índice numérico solo se muestra cuando la fuente lo publica.
+
 ## Limitaciones y fallos
 
 Una capa que falla conserva su última observación válida y la marca como desactualizada. Si nunca hubo una observación válida, se muestra como no disponible. Los huecos históricos se conservan y no se rellenan. Las geometrías de los 73 Barrios tienen una versión identificable en `src/fixtures/barrios.js`.

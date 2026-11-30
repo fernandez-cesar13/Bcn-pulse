@@ -1,6 +1,6 @@
 import { barrios } from "../src/fixtures/barrios.js";
 import { createMapProjection } from "../src/map.js";
-import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
+import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
 import { createLanguageStore, translate } from "../src/i18n.js";
 
 const store = createSelectionStore();
@@ -218,7 +218,10 @@ function renderSummaryCards(barrio) {
         : `${data.total} tramos · ${Object.entries(data.byState).map(([key, count]) => `${count} ${key}`).join(" · ")}`;
       if (layer === "air") {
         detail.textContent = data.state === "empty" ? "No hay estaciones relevantes." : data.stations
-          .map((station) => `${station.name}${station.isReference ? ` (${formatDistance(station.distanceKm)} fuera del barrio)` : ""}`)
+          .map((station) => {
+            const presentation = describeAirCategory(station.category, language);
+            return `${presentation.icon} ${station.name}: ${presentation.text}${station.isReference ? ` (${formatDistance(station.distanceKm)} fuera del barrio)` : ""}`;
+          })
           .join(" · ");
       }
       if (layer === "works") detail.textContent = data.state === "empty" ? "No hay obras activas." : data.items
@@ -236,7 +239,7 @@ function renderSummaryCards(barrio) {
 }
 
 let historyNames = { bicing: t("layer.bicing"), air: t("layer.air"), traffic: t("layer.traffic"), works: t("layer.works") };
-const historyUnits = { bicing: "bicicletas y anclajes", air: "índice publicado", traffic: "estado categórico", works: "cambios publicados" };
+const historyUnits = { bicing: "bicicletas y anclajes", air: "categoría ICQA", traffic: "estado categórico", works: "cambios publicados" };
 
 function historyValueLabel(layer, value) {
   if (layer === "bicing") return `mec. ${value.mechanicalBikes ?? "—"} · eléct. ${value.electricBikes ?? "—"} · ancl. ${value.docksAvailable ?? "—"}`;
@@ -426,21 +429,43 @@ function renderAirMarkers(selectedResult) {
   details.hidden = !document.querySelector("#air-toggle").checked || !selectedResult?.observations?.length;
   if (details.hidden) return;
   selectedResult.observations.forEach((station) => {
-    const category = station.category ?? "Categoría no publicada";
+    const presentation = describeAirCategory(station.category, language);
     const item = document.createElement("article");
-    item.className = `air-station air-${String(station.category ?? "unknown").toLowerCase()}`;
-    const values = formatAirValues(station.values);
-    item.innerHTML = `<strong>${station.name}</strong><span>${category}${station.index !== null ? ` · índice ${station.index}` : ""}</span><span>${values || "Valores no publicados"}${station.isReference ? ` · estación cercana (${formatDistance(station.distanceKm)})` : ""}</span><small>${selectedResult.status === DATA_STATUS.STALE ? "⚠ Dato desactualizado · " : ""}${selectedResult.publishedAt ?? "sin hora publicada"} · ${selectedResult.source ?? "Fuente canónica no publicada"}</small>`;
+    item.className = `air-station air-${presentation.id ?? "unknown"}`;
+    const name = document.createElement("strong");
+    name.textContent = station.name;
+    const categoryLine = document.createElement("span");
+    categoryLine.className = "air-category";
+    const icon = document.createElement("span");
+    icon.className = "air-category-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.textContent = presentation.icon;
+    const label = document.createElement("span");
+    const indexText = station.index !== null && station.index !== undefined && station.index !== ""
+      ? ` · índice ${station.index}`
+      : "";
+    label.textContent = `${presentation.text}${indexText}`;
+    categoryLine.append(icon, label);
+    const values = document.createElement("span");
+    const reference = station.isReference ? ` · estación cercana (${formatDistance(station.distanceKm)}) · zona de referencia` : "";
+    values.textContent = `${formatAirValues(station.values) || "Valores no publicados"}${reference}`;
+    const meta = document.createElement("small");
+    const determinants = station.determinants?.length ? `Determinan la categoría: ${station.determinants.join(", ")}` : null;
+    const tableVersion = station.tableVersion ? `Tabla ${station.tableVersion}` : null;
+    const extra = [determinants, tableVersion, station.provenance, ...(station.limitations ?? [])].filter(Boolean).join(" · ");
+    meta.textContent = `${selectedResult.status === DATA_STATUS.STALE ? "⚠ Dato desactualizado · " : ""}${station.observedAt ?? selectedResult.publishedAt ?? "sin hora publicada"} · ${selectedResult.source ?? "Fuente canónica no publicada"}${extra ? ` · ${extra}` : ""}`;
+    item.append(name, categoryLine, values, meta);
     details.append(item);
     const marker = document.createElement("button");
-    marker.className = "air-marker";
+    marker.type = "button";
+    marker.className = `air-marker air-${presentation.id ?? "unknown"}`;
     const position = mapProjection.project([station.longitude, station.latitude]);
     marker.style.left = `${position.x}%`;
     marker.style.top = `${position.y}%`;
-    const normalizedCategory = String(station.category ?? "").toLowerCase();
-    marker.textContent = normalizedCategory === "buena" || normalizedCategory === "bona" ? "✓" : normalizedCategory === "regular" ? "!" : normalizedCategory === "mala" || normalizedCategory === "dolenta" ? "×" : "?";
-    marker.title = `${station.name}: ${category}${station.isReference ? ` · zona de referencia, a ${formatDistance(station.distanceKm)}` : ""}`;
-    marker.setAttribute("aria-label", marker.title);
+    marker.textContent = presentation.icon;
+    const accessible = `${station.name}: ${presentation.text}${station.isReference ? ` · zona de referencia, a ${formatDistance(station.distanceKm)}` : ""}`;
+    marker.title = accessible;
+    marker.setAttribute("aria-label", accessible);
     container.append(marker);
   });
 }

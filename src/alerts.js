@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { airReadingActivatesBadAlert } from "./air-quality.js";
 import { barrios } from "./fixtures/barrios.js";
 
 export const ALERT_CONDITIONS = Object.freeze({
@@ -26,7 +27,7 @@ function emailKey(email) {
 }
 
 function isBadAir(observation) {
-  return ["mala", "dolenta", "bad"].includes(String(observation.category ?? "").trim().toLowerCase());
+  return airReadingActivatesBadAlert(observation);
 }
 
 function validateRequest({ email, barrioId, condition }) {

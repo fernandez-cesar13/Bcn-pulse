@@ -162,7 +162,10 @@ async function airResponse(response) {
   try {
     if (!process.env.AIR_QUALITY_API_URL) throw new Error("Air source not configured");
     const sourceResponse = await fetchWithLimitedRetries(process.env.AIR_QUALITY_API_URL);
-    const result = normalizeAirQualityFeed(await sourceResponse.json());
+    const payload = await sourceResponse.json();
+    const result = normalizeAirQualityFeed(Array.isArray(payload)
+      ? { source: process.env.AIR_QUALITY_API_URL, data: payload }
+      : { ...payload, source: payload.source ?? process.env.AIR_QUALITY_API_URL });
     lastAirResult = result;
     historicalStore.record("air", result);
     await notifyAlerts(ALERT_CONDITIONS.AIR_BAD, result);
