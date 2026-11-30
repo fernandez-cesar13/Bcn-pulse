@@ -98,7 +98,7 @@ function historyIdentity(layer, observation) {
   if (layer === "bicing") return observation.stationId ?? observation.station_id ?? observation.id ?? observation.name;
   if (layer === "air") return observation.stationId ?? observation.station_id ?? observation.id ?? observation.name;
   if (layer === "traffic") return observation.tramoId ?? observation.tramo_id ?? observation.segmentId ?? observation.segment_id ?? observation.name;
-  return observation.officialId ?? observation.official_id ?? observation.obraId ?? observation.obra_id ?? observation.id ?? observation.location ?? observation.description;
+  return observation.officialId ?? observation.official_id ?? observation.obraId ?? observation.obra_id ?? observation.id ?? observation.codi ?? observation.location ?? observation.description;
 }
 
 function normalizeHistoricalObservation(layer, observation) {
@@ -121,11 +121,13 @@ function normalizeHistoricalObservation(layer, observation) {
     state: observation.state ?? observation.status ?? observation.estado ?? null,
     observedAt: observation.observedAt ?? observation.observed_at ?? observation.timestamp ?? null
   };
-  return {
+  const work = normalizeWorkObservation(observation);
+  if (!work) return {
     ...observation,
-    officialId: observation.officialId ?? observation.official_id ?? observation.obraId ?? observation.obra_id ?? observation.id,
+    officialId: observation.officialId ?? observation.id ?? null,
     observedAt: observation.observedAt ?? observation.observed_at ?? observation.timestamp ?? null
   };
+  return { ...observation, ...work };
 }
 
 function observationTime(entry) {
@@ -522,15 +524,45 @@ function normalizeWorkImpacts(value) {
   return road && sidewalk ? ["ambas"] : road ? ["calzada"] : sidewalk ? ["acera"] : [];
 }
 
-export function createWorksTracker(seenIds = new Set()) {
-  const observed = seenIds instanceof Set ? seenIds : new Set(seenIds);
+function normalizeWorkObservation(row) {
+  const officialId = firstValue(row, ["officialId", "official_id", "obraId", "obra_id", "id", "codi"]);
+  if (officialId === undefined || officialId === null || officialId === "") return null;
+  const impacts = normalizeWorkImpacts(firstValue(row, ["impacts", "impact", "afectacion", "afectació", "affectation"]));
+  return {
+    officialId: String(officialId),
+    location: firstValue(row, ["location", "address", "direccion", "adreca", "ubicacion", "ubicació"]) ?? null,
+    description: firstValue(row, ["description", "descripcion", "descripcio", "descripció"]) ?? null,
+    startDate: firstValue(row, ["startDate", "start_date", "fecha_inicio", "data_inici"]) ?? null,
+    endDate: firstValue(row, ["endDate", "end_date", "fecha_fin", "data_fi"]) ?? null,
+    impacts: impacts.length ? impacts : [],
+    latitude: Number.isFinite(Number(firstValue(row, ["latitude", "lat", "y"]))) ? Number(firstValue(row, ["latitude", "lat", "y"])) : null,
+    longitude: Number.isFinite(Number(firstValue(row, ["longitude", "lon", "lng", "x"]))) ? Number(firstValue(row, ["longitude", "lon", "lng", "x"])) : null,
+    observedAt: firstValue(row, ["observedAt", "observed_at", "timestamp", "data_actualitzacio"]) ?? null,
+    publishedAt: firstValue(row, ["publishedAt", "published_at", "hora_publicacio", "publicationTime"]) ?? null
+  };
+}
+
+/*
+ * Observed official identifiers outlive the process. A work that disappears
+ * and returns with the same identifier must not be treated as an Obra nueva.
+ */
+export function createWorksTracker(seenIds = new Set(), { persistence = null } = {}) {
+  const observed = new Set(seenIds ?? []);
+  for (const officialId of persistence?.load()?.officialIds ?? []) observed.add(officialId);
+  const save = () => persistence?.save({ officialIds: [...observed] });
   return {
     mark(observations) {
-      return observations.map((observation) => {
+      let changed = false;
+      const marked = observations.map((observation) => {
         const isNew = !observed.has(observation.officialId);
-        observed.add(observation.officialId);
+        if (isNew) {
+          observed.add(observation.officialId);
+          changed = true;
+        }
         return { ...observation, isNew };
       });
+      if (changed) save();
+      return marked;
     },
     has(officialId) {
       return observed.has(officialId);
@@ -559,28 +591,28 @@ export function createWorksLayerResult(payload, now = Date.now()) {
   };
 }
 
+function publishedWorkHistory(feed) {
+  return [
+    ...(Array.isArray(feed?.history) ? feed.history : []),
+    ...(Array.isArray(feed?.historicalObservations) ? feed.historicalObservations : [])
+  ].flatMap((row) => {
+    const observation = normalizeWorkObservation(row);
+    return observation ? [observation] : [];
+  });
+}
+
 export function normalizeWorksFeed(feed, now = Date.now(), tracker = createWorksTracker()) {
   const rows = feed?.observations ?? feed?.data?.observations ?? feed?.data ?? [];
   const observations = (Array.isArray(rows) ? rows : []).flatMap((row) => {
-    const officialId = firstValue(row, ["officialId", "official_id", "obraId", "obra_id", "id", "codi"]);
-    if (officialId === undefined || officialId === null || officialId === "") return [];
-    const impacts = normalizeWorkImpacts(firstValue(row, ["impacts", "impact", "afectacion", "afectació", "affectation"]));
-    return [{
-      officialId: String(officialId),
-      location: firstValue(row, ["location", "address", "direccion", "adreca", "ubicacion", "ubicació"]) ?? null,
-      description: firstValue(row, ["description", "descripcion", "descripcio", "descripció"]) ?? null,
-      startDate: firstValue(row, ["startDate", "start_date", "fecha_inicio", "data_inici"]) ?? null,
-      endDate: firstValue(row, ["endDate", "end_date", "fecha_fin", "data_fi"]) ?? null,
-      impacts: impacts.length ? impacts : [],
-      latitude: Number.isFinite(Number(firstValue(row, ["latitude", "lat", "y"]))) ? Number(firstValue(row, ["latitude", "lat", "y"])) : null,
-      longitude: Number.isFinite(Number(firstValue(row, ["longitude", "lon", "lng", "x"]))) ? Number(firstValue(row, ["longitude", "lon", "lng", "x"])) : null,
-      observedAt: firstValue(row, ["observedAt", "observed_at", "timestamp", "data_actualitzacio"]) ?? null,
-      publishedAt: firstValue(row, ["publishedAt", "published_at", "hora_publicacio", "publicationTime"]) ?? null
-    }];
+    const observation = normalizeWorkObservation(row);
+    return observation ? [observation] : [];
   });
+  const history = publishedWorkHistory(feed);
+  const marked = tracker.mark(observations);
+  tracker.mark(history);
   return createWorksLayerResult({
-    observations: tracker.mark(observations),
-    history: feed?.history ?? feed?.historicalObservations ?? [],
+    observations: marked,
+    history,
     publishedAt: feed?.publishedAt ?? feed?.published_at ?? feed?.updatedAt ?? null,
     source: feed?.source ?? WORKS_CANONICAL_SOURCE
   }, now);

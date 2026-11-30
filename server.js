@@ -20,11 +20,12 @@ let lastBicingResult = null;
 let lastAirResult = null;
 let lastTrafficResult = null;
 let lastWorksResult = null;
-const worksTracker = createWorksTracker();
 const databaseFile = process.env.SQLITE_PATH ?? join(root, "data", "bcn-pulse.sqlite");
 mkdirSync(dirname(databaseFile), { recursive: true });
 const alertPersistence = createSQLiteStateStore(databaseFile, "alerts");
 const historyPersistence = createSQLiteStateStore(databaseFile, "history");
+const worksPersistence = createSQLiteStateStore(databaseFile, "works");
+const worksTracker = createWorksTracker(new Set(), { persistence: worksPersistence });
 const historicalStore = createHistoricalStore({ persistence: historyPersistence });
 const emailTransport = process.env.SMTP_HOST
   ? createSmtpTransport()
