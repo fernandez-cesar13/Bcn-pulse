@@ -760,3 +760,264 @@ export function buildLayerCsv({ barrio, layer, result, from = null, to = null } 
   for (const observation of observations) lines.push(csvColumns[layer].map(([key]) => observation[key]));
   return `\uFEFF${lines.map((line) => line.map(csvCell).join(";")).join("\r\n")}\r\n`;
 }
+
+const CHART_WIDTH = 520;
+const CHART_HEIGHT = 140;
+const CHART_PADDING = 18;
+const CHART_GAP_MS = 60 * 60 * 1000;
+const CHART_LAYERS = Object.freeze({
+  bicing: { label: "Bicing", units: "bicicletas y anclajes (unidades)" },
+  air: { label: "Calidad del aire", units: "índice (puntos)" },
+  traffic: { label: "Tráfico", units: "estado categórico" },
+  works: { label: "Obras", units: "cambios publicados" }
+});
+
+function redactPersonalData(value) {
+  return String(value ?? "").replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/ig, "[dato personal omitido]");
+}
+
+function escapeXml(value) {
+  return redactPersonalData(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll("\"", "&quot;");
+}
+
+function chartUnits(layer, history) {
+  if (layer !== "air") return CHART_LAYERS[layer].units;
+  const numeric = (history?.series ?? []).some((series) => series.points.some((point) => Number.isFinite(chartNumber(point.value))));
+  return numeric ? "categoría ICQA · índice (puntos)" : "categoría ICQA";
+}
+
+function madridOffsetMs(utcMs) {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
+    timeZone: "Europe/Madrid",
+    hourCycle: "h23",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit"
+  }).formatToParts(new Date(utcMs)).map((part) => [part.type, part.value]));
+  const asUtc = Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day), Number(parts.hour), Number(parts.minute), Number(parts.second));
+  return asUtc - utcMs;
+}
+
+function madridDayStart(day) {
+  const [year, month, date] = day.split("-").map(Number);
+  const utcGuess = Date.UTC(year, month - 1, date);
+  return utcGuess - madridOffsetMs(utcGuess);
+}
+
+function madridDayEnd(day) {
+  const [year, month, date] = day.split("-").map(Number);
+  return madridDayStart(new Date(Date.UTC(year, month - 1, date + 1)).toISOString().slice(0, 10)) - 1;
+}
+
+function chartNumber(value) {
+  if (value === null || value === undefined || value === "") return Number.NaN;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : Number.NaN;
+}
+
+function pointInChartPeriod(point, from, to) {
+  if (!from && !to) return true;
+  const time = Date.parse(point.publishedAt ?? "");
+  if (!Number.isFinite(time)) return true;
+  const start = from ? madridDayStart(from) : -Infinity;
+  const end = to ? madridDayEnd(to) : Infinity;
+  return time >= start && time <= end;
+}
+
+function filterChartHistory(history, { barrio, element, from = null, to = null }) {
+  if (barrio?.id && history?.barrio?.id && history.barrio.id !== barrio.id) {
+    return {
+      layer: history?.layer,
+      barrio: { id: barrio.id, name: barrio.name ?? null },
+      series: [],
+      gaps: [],
+      hasHistory: false,
+      provenance: { source: null, publishedAt: null, limitations: [] }
+    };
+  }
+  const series = (history?.series ?? []).flatMap((item) => {
+    if (element && item.identity !== element && item.label !== element) return [];
+    const points = (item.points ?? []).filter((point) => pointInChartPeriod(point, from, to));
+    return points.length ? [{ ...item, points }] : [];
+  });
+  const limitations = [...new Set(series.flatMap((item) => item.points.flatMap((point) => point.limitations ?? [])))];
+  const gaps = series.flatMap(({ identity, points }) => points.slice(1).flatMap((point, index) => {
+    const previous = points[index];
+    const pointTime = point.publishedAt;
+    const previousTime = previous.publishedAt;
+    return Date.parse(pointTime) - Date.parse(previousTime) > CHART_GAP_MS
+      ? [{ identity, from: previousTime, to: pointTime }]
+      : [];
+  }));
+  return {
+    ...history,
+    barrio: { id: barrio?.id ?? history?.barrio?.id ?? null, name: barrio?.name ?? history?.barrio?.name ?? null },
+    series,
+    gaps,
+    hasHistory: series.length > 0,
+    provenance: {
+      source: history?.provenance?.source ?? null,
+      publishedAt: history?.provenance?.publishedAt ?? null,
+      limitations
+    }
+  };
+}
+
+function renderNumericChart(history) {
+  const metrics = history.layer === "bicing"
+    ? ["mechanicalBikes", "electricBikes", "docksAvailable"]
+    : ["value"];
+  const strokes = { mechanicalBikes: "#eb795d", electricBikes: "#3e8750", docksAvailable: "#2f6fad", value: "#eb795d" };
+  const valueFor = (point, metric) => history.layer === "bicing" ? chartNumber(point.value?.[metric]) : chartNumber(point.value);
+  const finite = history.series.flatMap((series) => series.points.flatMap((point) => metrics.map((metric) => valueFor(point, metric)))).filter(Number.isFinite);
+  if (!finite.length) return `<div class="history-empty">La fuente publica estados categóricos, no una escala numérica.</div>`;
+  const min = Math.min(...finite);
+  const max = Math.max(...finite) === min ? min + 1 : Math.max(...finite);
+  const timeFor = (point) => Date.parse(point.publishedAt ?? "");
+  const dates = history.series.flatMap((series) => series.points.map(timeFor)).filter(Number.isFinite);
+  if (!dates.length) return `<div class="history-empty">La fuente no publica observaciones fechadas.</div>`;
+  const first = Math.min(...dates);
+  const last = Math.max(...dates) === first ? first + 1 : Math.max(...dates);
+  const marks = history.series.flatMap((series) => metrics.flatMap((metric) => {
+    const segments = [];
+    let segment = [];
+    const circles = [];
+    series.points.forEach((point, index) => {
+      const value = valueFor(point, metric);
+      const time = timeFor(point);
+      const previousTime = index ? timeFor(series.points[index - 1]) : time;
+      if (!Number.isFinite(value) || !Number.isFinite(time)) return;
+      const x = Math.round(CHART_PADDING + (time - first) / (last - first) * (CHART_WIDTH - CHART_PADDING * 2));
+      const y = Math.round(CHART_HEIGHT - CHART_PADDING - (value - min) / (max - min) * (CHART_HEIGHT - CHART_PADDING * 2));
+      circles.push(`<circle cx="${x}" cy="${y}" r="2.5" fill="${strokes[metric]}"/>`);
+      if (Number.isFinite(previousTime) && time - previousTime > CHART_GAP_MS) {
+        if (segment.length > 1) segments.push(segment.join(" "));
+        segment = [`${x},${y}`];
+        return;
+      }
+      segment.push(`${x},${y}`);
+    });
+    if (segment.length > 1) segments.push(segment.join(" "));
+    return [
+      ...segments.map((points) => `<polyline points="${points}" fill="none" stroke="${strokes[metric]}" stroke-width="1.8"/>`),
+      ...circles
+    ];
+  }));
+  return `<svg viewBox="0 0 ${CHART_WIDTH} ${CHART_HEIGHT}" role="img" aria-label="Serie histórica"><line x1="${CHART_PADDING}" y1="${CHART_HEIGHT - CHART_PADDING}" x2="${CHART_WIDTH - CHART_PADDING}" y2="${CHART_HEIGHT - CHART_PADDING}" stroke="#dce2d9"/>${marks.join("")}</svg>`;
+}
+
+function renderCategoricalChart(history) {
+  const left = 92;
+  const right = 18;
+  const lanes = ["fluido", "denso", "congestionado", "cortado"];
+  const dates = history.series.flatMap((series) => series.points.map((point) => Date.parse(point.publishedAt ?? ""))).filter(Number.isFinite);
+  if (!dates.length) return `<div class="history-empty">La fuente no publica observaciones fechadas.</div>`;
+  const first = Math.min(...dates);
+  const last = Math.max(...dates) === first ? first + 1 : Math.max(...dates);
+  const yFor = (state) => {
+    const lane = lanes.indexOf(state);
+    return lane < 0 ? null : 18 + lane * 31;
+  };
+  const marks = history.series.flatMap((series) => {
+    const segments = [];
+    let segment = [];
+    const circles = [];
+    series.points.forEach((point, index) => {
+      const y = yFor(point.value);
+      const time = Date.parse(point.publishedAt ?? "");
+      const previousTime = index ? Date.parse(series.points[index - 1].publishedAt ?? "") : time;
+      if (y === null || !Number.isFinite(time)) return;
+      const x = Math.round(left + (time - first) / (last - first) * (CHART_WIDTH - left - right));
+      circles.push(`<circle cx="${x}" cy="${y}" r="2.5" fill="#eb795d"/>`);
+      if (Number.isFinite(previousTime) && time - previousTime > CHART_GAP_MS) {
+        if (segment.length > 1) segments.push(segment.join(" "));
+        segment = [`${x},${y}`];
+        return;
+      }
+      segment.push(`${x},${y}`);
+    });
+    if (segment.length > 1) segments.push(segment.join(" "));
+    return [
+      ...segments.map((points) => `<polyline points="${points}" fill="none" stroke="#eb795d" stroke-width="1.8"/>`),
+      ...circles
+    ];
+  });
+  const labels = lanes.map((lane, index) => `<text x="4" y="${22 + index * 31}" font-size="9">${escapeXml(lane)}</text>`).join("");
+  const guides = lanes.map((_, index) => `<line x1="${left}" y1="${18 + index * 31}" x2="${CHART_WIDTH - right}" y2="${18 + index * 31}" stroke="#dce2d9"/>`).join("");
+  return `<svg viewBox="0 0 ${CHART_WIDTH} ${CHART_HEIGHT}" role="img" aria-label="Histórico categórico por Tramo">${labels}${guides}${marks.join("")}</svg>`;
+}
+
+function renderWorksTimeline(history) {
+  const left = 24;
+  const right = 24;
+  const axisY = 36;
+  const events = history.series.flatMap((series) => series.points.flatMap((point) => {
+    const time = Date.parse(point.publishedAt ?? "");
+    if (!Number.isFinite(time)) return [];
+    return [{ time, label: series.label, value: point.value, publishedAt: point.publishedAt }];
+  })).sort((leftEvent, rightEvent) => leftEvent.time - rightEvent.time);
+  if (!events.length) return `<div class="history-empty">La fuente no publica observaciones fechadas.</div>`;
+  const first = events[0].time;
+  const last = events.at(-1).time === first ? first + 1 : events.at(-1).time;
+  const circles = events.map((event) => {
+    const x = Math.round(left + (event.time - first) / (last - first) * (CHART_WIDTH - left - right));
+    return `<circle cx="${x}" cy="${axisY}" r="4" fill="#73934d"/>`;
+  });
+  const captions = events.map((event, index) => `<text x="24" y="${70 + index * 18}" font-size="11">${escapeXml(`${event.label} · Hora publicada: ${event.publishedAt} · ${event.value ?? "cambio publicado"}`)}</text>`);
+  const height = 78 + events.length * 18;
+  return `<svg viewBox="0 0 ${CHART_WIDTH} ${height}" role="img" aria-label="Línea temporal de obras"><line x1="${left}" y1="${axisY}" x2="${CHART_WIDTH - right}" y2="${axisY}" stroke="#dce2d9"/>${circles.join("")}${captions.join("")}</svg>`;
+}
+
+export function renderHistoryChart(history) {
+  if (!history?.series?.length) return "";
+  if (history.layer === "works") return "";
+  if (history.layer === "traffic") return renderCategoricalChart(history);
+  return renderNumericChart(history);
+}
+
+export function buildChartImage({ barrio, layer, history, element = null, elementLabel = null, from = null, to = null } = {}) {
+  if (!CHART_LAYERS[layer]) throw new Error("Unknown layer");
+  const filtered = filterChartHistory(history ?? { series: [] }, { barrio, element, from, to });
+  const plot = layer === "works" ? renderWorksTimeline(filtered) : renderHistoryChart({ ...filtered, layer });
+  const chart = plot.startsWith("<svg") ? plot : "";
+  const plotNote = plot.startsWith("<div") ? plot.replace(/<[^>]+>/g, "") : "";
+  const eventCount = filtered.series.reduce((total, series) => total + series.points.length, 0);
+  const chartHeight = layer === "works" ? 78 + eventCount * 18 : CHART_HEIGHT;
+  const lines = [
+    `BCN Pulse · ${barrio?.name ?? "Barrio"}`,
+    `Capa: ${CHART_LAYERS[layer].label}`,
+    `Elemento: ${elementLabel || element || "Todos"}`,
+    `Periodo: ${from ?? "inicio"} — ${to ?? "fin"}`,
+    `Unidades: ${chartUnits(layer, filtered)}`,
+    `Procedencia: ${filtered.provenance?.source ?? "no publicada"} · Hora publicada: ${filtered.provenance?.publishedAt ?? "no disponible"}`,
+    ...(filtered.provenance?.limitations?.length ? [`Limitaciones: ${filtered.provenance.limitations.join("; ")}`] : []),
+    ...(filtered.gaps?.length ? [`${filtered.gaps.length} hueco(s) de datos conservado(s); no se han interpolado.`] : []),
+    ...filtered.series.flatMap((series) => series.points.flatMap((point) => {
+      if (layer !== "air" || Number.isFinite(chartNumber(point.value))) return [];
+      return [`${series.label}: ${point.value ?? "sin categoría"} · Hora publicada: ${point.publishedAt ?? "sin hora publicada"}`];
+    })),
+    ...(filtered.series.some((series) => series.points.some((point) => !point.publishedAt)) ? ["Hay observaciones sin hora publicada; no se dibujan en el eje temporal."] : []),
+    ...(layer === "bicing" ? ["Leyenda: Bicicletas mecánicas · Bicicletas eléctricas · Anclajes disponibles"] : []),
+    ...(plotNote ? [plotNote] : []),
+    ...filtered.series.flatMap((series) => layer === "bicing"
+      ? series.points.map((point) => {
+        const value = point.value ?? {};
+        const part = (label, number) => Number.isFinite(chartNumber(number)) ? `${label} ${number}` : `${label} —`;
+        return `${series.label}: ${part("mec.", value.mechanicalBikes)} · ${part("eléct.", value.electricBikes)} · ${part("ancl.", value.docksAvailable)} · ${point.publishedAt ?? "sin hora publicada"}`;
+      })
+      : [series.label]),
+    ...(!filtered.hasHistory ? [element
+      ? "Este elemento no tiene observaciones en el periodo seleccionado."
+      : "Este Barrio no tiene histórico disponible para esta Capa."] : [])
+  ];
+  const text = lines.map((line, index) => `<text x="24" y="${32 + index * 20}">${escapeXml(line)}</text>`).join("");
+  const height = 56 + lines.length * 20 + chartHeight;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="${height}" viewBox="0 0 900 ${height}" role="img" aria-label="Gráfico filtrado"><rect width="100%" height="100%" fill="#f7f8f3"/><g font-family="Arial,sans-serif" font-size="14" fill="#17211b">${text}</g><g transform="translate(24, ${40 + lines.length * 20})">${chart}</g></svg>`;
+}

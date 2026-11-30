@@ -1,6 +1,6 @@
 import { barrios } from "../src/fixtures/barrios.js";
 import { createMapProjection } from "../src/map.js";
-import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
+import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, buildChartImage, renderHistoryChart, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
 import { createLanguageStore, translate } from "../src/i18n.js";
 
 const store = createSelectionStore();
@@ -40,6 +40,7 @@ let airResult = null;
 let trafficResult = null;
 let worksResult = null;
 let bicingTimer = null;
+let neighborhoodHistories = null;
 const resultFor = (layer) => ({ bicing: bicingResult, air: airResult, traffic: trafficResult, works: worksResult }[layer]);
 
 function filteredExportResult(layer, barrio) {
@@ -83,21 +84,30 @@ function downloadFile(content, filename, type) {
   const link = document.createElement("a");
   link.href = url;
   link.download = filename;
+  link.rel = "noopener";
+  document.body.append(link);
   link.click();
-  URL.revokeObjectURL(url);
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
-function exportImage(layer, barrio, result, from, to) {
-  const lines = [
-    `BCN Pulse · ${barrio.name}`,
-    `Capa: ${layer}`,
-    `Periodo: ${from ?? "inicio"} — ${to ?? "fin"}`,
-    `Fuente canónica: ${result.source ?? "No publicada"}`,
-    `Hora publicada: ${result.publishedAt ?? "No disponible"}`,
-    ...result.observations.map((item) => `${elementLabel(item)} · Hora publicada: ${item.publishedAt ?? "sin hora publicada"} · Hora de captura (interna): ${item.capturedAt ?? "no disponible"} · ${item.state ?? item.category ?? item.description ?? item.value ?? Object.entries(item.values ?? {}).map(([key, value]) => `${key}: ${value?.value ?? value}${value?.unit ? ` ${value.unit}` : ""}`).join(", ")}`)
-  ];
-  const escaped = lines.map((line, index) => `<text x="24" y="${34 + index * 24}">${line.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</text>`).join("");
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="${Math.max(120, 58 + lines.length * 24)}" viewBox="0 0 900 ${Math.max(120, 58 + lines.length * 24)}"><rect width="100%" height="100%" fill="#f7f8f3"/><g font-family="Arial,sans-serif" font-size="16" fill="#17211b">${escaped}</g></svg>`;
+function selectedExportElement(layer, barrio) {
+  const index = document.querySelector("#export-element").value;
+  if (index === "") return { element: null, elementLabel: null };
+  const observation = filteredExportResult(layer, barrio).observations[Number(index)];
+  if (!observation) return { element: null, elementLabel: null };
+  const element = layer === "traffic"
+    ? observation.tramoId ?? observation.name
+    : layer === "works"
+      ? observation.officialId ?? observation.location ?? observation.description
+      : observation.stationId ?? observation.name;
+  return { element, elementLabel: elementLabel(observation) };
+}
+
+function exportImage(layer, barrio, history, from, to) {
+  const { element, elementLabel: label } = selectedExportElement(layer, barrio);
+  const svg = buildChartImage({ barrio, layer, history, element, elementLabel: label, from, to });
+  document.querySelector("#export-preview").innerHTML = svg;
   downloadFile(svg, `bcn-pulse-${barrio.id}-${layer}.svg`, "image/svg+xml;charset=utf-8");
 }
 
@@ -108,21 +118,27 @@ async function exportCurrentSelection(kind) {
     return;
   }
   const layer = document.querySelector("#export-layer").value;
+  const from = document.querySelector("#export-from").value || null;
+  const to = document.querySelector("#export-to").value || null;
+  if (kind === "image") {
+    if (neighborhoodHistories?.[layer]?.barrio?.id !== barrio.id) {
+      document.querySelector("#export-note").textContent = "Cargando el gráfico. Pulsa de nuevo para descargar la imagen.";
+      await refreshHistory(barrio);
+      renderExportPreview(barrio);
+      return;
+    }
+    exportImage(layer, barrio, neighborhoodHistories[layer], from, to);
+    document.querySelector("#export-note").textContent = "Imagen descargada en formato SVG. No requiere registro.";
+    return;
+  }
   if (!resultFor(layer)) {
     document.querySelector("#export-note").textContent = "Cargando los datos de la Capa…";
     await loadAllLayers();
   }
   const result = restrictElement(filteredExportResult(layer, barrio), document.querySelector("#export-element").value);
-  const from = document.querySelector("#export-from").value || null;
-  const to = document.querySelector("#export-to").value || null;
   const periodResult = restrictPeriod(result, from, to);
-  if (kind === "csv") {
-    downloadFile(buildLayerCsv({ barrio, layer, result: periodResult, from: null, to: null }), `bcn-pulse-${barrio.id}-${layer}.csv`, "text/csv;charset=utf-8");
-    document.querySelector("#export-note").textContent = "CSV descargado con la consulta filtrada y su Procedencia.";
-  } else {
-    exportImage(layer, barrio, periodResult, from, to);
-    document.querySelector("#export-note").textContent = "Imagen descargada en formato SVG.";
-  }
+  downloadFile(buildLayerCsv({ barrio, layer, result: periodResult, from: null, to: null }), `bcn-pulse-${barrio.id}-${layer}.csv`, "text/csv;charset=utf-8");
+  document.querySelector("#export-note").textContent = "CSV descargado con la consulta filtrada y su Procedencia.";
 }
 
 for (const district of [...new Set(barrios.map((barrio) => barrio.district))]) {
@@ -247,70 +263,7 @@ function historyValueLabel(layer, value) {
 }
 
 function historyChart(history) {
-  if (history.layer === "works") return "";
-  if (history.layer === "traffic") return categoricalHistoryChart(history);
-  const width = 520, height = 140, padding = 18;
-  const metrics = history.layer === "bicing"
-    ? ["mechanicalBikes", "electricBikes", "docksAvailable"]
-    : ["value"];
-  const valueFor = (point, metric) => history.layer === "bicing"
-    ? Number(point.value?.[metric])
-    : Number(point.value);
-  const values = history.series.flatMap((series) => series.points.flatMap((point) => metrics.map((metric) => valueFor(point, metric))));
-  const finite = values.filter(Number.isFinite);
-  if (!finite.length) return `<div class="history-empty">La fuente publica estados categóricos, no una escala numérica.</div>`;
-  const min = Math.min(...finite), max = Math.max(...finite) === min ? min + 1 : Math.max(...finite);
-  const timeFor = (point) => Date.parse(point.publishedAt ?? "");
-  const dates = history.series.flatMap((series) => series.points.map(timeFor)).filter(Number.isFinite);
-  const first = Math.min(...dates), last = Math.max(...dates) === first ? first + 1 : Math.max(...dates);
-  const lines = history.series.flatMap((series) => metrics.map((metric) => {
-    const segments = [];
-    let segment = [];
-    series.points.forEach((point, index) => {
-      const value = valueFor(point, metric);
-      const time = timeFor(point);
-      const previousTime = index ? timeFor(series.points[index - 1]) : time;
-      if (!Number.isFinite(value) || !Number.isFinite(time) || time - previousTime > 60 * 60 * 1000) {
-        if (segment.length > 1) segments.push(segment.join(" "));
-        segment = [];
-        return;
-      }
-      segment.push(`${padding + (time - first) / (last - first) * (width - padding * 2)},${height - padding - (value - min) / (max - min) * (height - padding * 2)}`);
-    });
-    if (segment.length > 1) segments.push(segment.join(" "));
-    return segments;
-  }).flat()).filter(Boolean);
-  return `<svg class="history-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Serie histórica"><line x1="${padding}" y1="${height - padding}" x2="${width - padding}" y2="${height - padding}" stroke="#dce2d9"/><g>${lines.map((line) => `<polyline points="${line}"/>`).join("")}</g></svg>`;
-}
-
-function categoricalHistoryChart(history) {
-  const width = 520, height = 140, left = 92, right = 18;
-  const lanes = ["fluido", "denso", "congestionado", "cortado"];
-  const dates = history.series.flatMap((series) => series.points.map((point) => Date.parse(point.publishedAt ?? ""))).filter(Number.isFinite);
-  if (!dates.length) return `<div class="history-empty">La fuente no publica observaciones fechadas.</div>`;
-  const first = Math.min(...dates), last = Math.max(...dates) === first ? first + 1 : Math.max(...dates);
-  const yFor = (state) => {
-    const lane = lanes.indexOf(state);
-    return lane < 0 ? null : 18 + lane * 31;
-  };
-  const lines = history.series.flatMap((series) => {
-    let segments = [], segment = [];
-    series.points.forEach((point, index) => {
-      const y = yFor(point.value);
-      const time = Date.parse(point.publishedAt ?? "");
-      const previousTime = index ? Date.parse(series.points[index - 1].publishedAt ?? "") : time;
-      if (y === null || !Number.isFinite(time) || time - previousTime > 60 * 60 * 1000) {
-        if (segment.length > 1) segments.push(segment.join(" "));
-        segment = [];
-        return;
-      }
-      segment.push(`${left + (time - first) / (last - first) * (width - left - right)},${y}`);
-    });
-    if (segment.length > 1) segments.push(segment.join(" "));
-    return segments;
-  });
-  const labels = lanes.map((lane, index) => `<text x="4" y="${18 + index * 31 + 4}" font-size="9">${lane}</text>`).join("");
-  return `<svg class="history-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Histórico categórico por Tramo">${labels}${lanes.map((_, index) => `<line x1="${left}" y1="${18 + index * 31}" x2="${width - right}" y2="${18 + index * 31}" stroke="#dce2d9"/>`).join("")}${lines.map((line) => `<polyline points="${line}"/>`).join("")}</svg>`;
+  return renderHistoryChart(history).replace("<svg ", "<svg class=\"history-chart\" ");
 }
 
 function renderHistory(history, barrio) {
@@ -336,7 +289,7 @@ function renderHistory(history, barrio) {
     if (layer !== "works") {
       const chart = document.createElement("div");
       chart.innerHTML = historyChart(data);
-      card.append(chart.firstElementChild);
+      if (chart.firstElementChild) card.append(chart.firstElementChild);
     }
     data.series.forEach((series) => {
       const item = document.createElement("div");
@@ -373,7 +326,23 @@ async function refreshHistory(barrio) {
       histories[layer] = buildNeighborhoodHistory({ barrio, layer, result: resultFor(layer) ?? { observations: [], status: DATA_STATUS.UNAVAILABLE } });
     }
   }
-  if (store.read() === barrio.id) renderHistory(histories, barrio);
+  neighborhoodHistories = histories;
+  if (store.read() === barrio.id) {
+    renderHistory(histories, barrio);
+    renderExportPreview(barrio);
+  }
+}
+
+function renderExportPreview(barrio) {
+  const preview = document.querySelector("#export-preview");
+  if (!preview || !barrio || !neighborhoodHistories) return;
+  const layer = document.querySelector("#export-layer").value;
+  const history = neighborhoodHistories[layer];
+  if (!history) return;
+  const { element, elementLabel: label } = selectedExportElement(layer, barrio);
+  const from = document.querySelector("#export-from").value || null;
+  const to = document.querySelector("#export-to").value || null;
+  preview.innerHTML = buildChartImage({ barrio, layer, history, element, elementLabel: label, from, to });
 }
 
 function published(value) {
@@ -694,7 +663,19 @@ document.querySelector("#alert-form").addEventListener("submit", async (event) =
 
 document.querySelector("#export-csv").addEventListener("click", () => exportCurrentSelection("csv"));
 document.querySelector("#export-image").addEventListener("click", () => exportCurrentSelection("image"));
-document.querySelector("#export-layer").addEventListener("change", updateExportElements);
+document.querySelector("#export-layer").addEventListener("change", () => {
+  updateExportElements();
+  const selected = store.read();
+  const barrio = selected && barrios.find((item) => item.id === selected);
+  if (barrio) renderExportPreview(barrio);
+});
+for (const id of ["#export-element", "#export-from", "#export-to"]) {
+  document.querySelector(id).addEventListener("change", () => {
+    const selected = store.read();
+    const barrio = selected && barrios.find((item) => item.id === selected);
+    if (barrio) renderExportPreview(barrio);
+  });
+}
 
 const previous = store.read();
 if (previous) {
