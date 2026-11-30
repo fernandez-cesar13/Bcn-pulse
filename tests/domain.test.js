@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { barrios } from "../src/fixtures/barrios.js";
-import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus } from "../src/domain.js";
+import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createBicingLayerResult, normalizeBicingFeeds } from "../src/domain.js";
 
 test("expone exactamente los 73 barrios con geometría oficial versionada", () => {
   assert.equal(barrios.length, 73);
@@ -36,4 +36,38 @@ test("el seam conserva una ingesta para consultas posteriores", async () => {
   const payload = { status: DATA_STATUS.AVAILABLE, observations: [{ value: 12 }], publishedAt: "2026-01-02T10:00:00Z" };
   await seam.ingest("bicing", payload);
   assert.deepEqual(await seam.query({ barrioId: barrios[0].id, layer: "bicing" }), payload);
+});
+
+test("la capa Bicing conserva las tres disponibilidades y marca datos de más de diez minutos", () => {
+  const result = createBicingLayerResult({
+    publishedAt: "2026-01-02T09:49:00Z",
+    source: "fuente oficial",
+    observations: [{ stationId: "1", mechanicalBikes: 4, electricBikes: 2, docksAvailable: 8 }]
+  }, Date.parse("2026-01-02T10:00:00Z"));
+
+  assert.equal(result.status, DATA_STATUS.STALE);
+  assert.deepEqual(result.observations[0], { stationId: "1", mechanicalBikes: 4, electricBikes: 2, docksAvailable: 8 });
+  assert.equal(result.source, "fuente oficial");
+});
+
+test("un fallo sin observación previa devuelve no disponible sin sustituir valores", () => {
+  assert.deepEqual(createBicingLayerResult(null, Date.parse("2026-01-02T10:00:00Z")), {
+    status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null
+  });
+});
+
+test("normaliza el estado GBFS oficial junto con la información de estaciones", () => {
+  const result = normalizeBicingFeeds({
+    data: { stations: [{ station_id: "1", name: "Plaça Catalunya", lat: 41.387, lon: 2.17 }] }
+  }, {
+    last_updated: 1767340740,
+    data: { stations: [{ station_id: "1", num_bikes_available_types: { mechanical: 3, ebike: 2 }, num_docks_available: 7, last_reported: 1767340740 }] }
+  }, 1767340740 * 1000);
+
+  assert.equal(result.status, DATA_STATUS.AVAILABLE);
+  assert.deepEqual(result.observations[0], {
+    stationId: "1", name: "Plaça Catalunya", latitude: 41.387, longitude: 2.17,
+    mechanicalBikes: 3, electricBikes: 2, docksAvailable: 7,
+    observedAt: "2026-01-02T07:59:00.000Z"
+  });
 });

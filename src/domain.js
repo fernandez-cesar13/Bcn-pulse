@@ -6,6 +6,10 @@ export const DATA_STATUS = Object.freeze({
   STALE: "stale"
 });
 
+export const BICING_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+export const BICING_STALE_AFTER_MS = 10 * 60 * 1000;
+export const BICING_CANONICAL_SOURCE = "https://api.bsmsa.eu/ext/api/bsm/gbfs/v2/en/";
+
 export function createSelectionStore(storage = globalThis.localStorage, key = "bcn-pulse:barrio") {
   return {
     read() {
@@ -48,4 +52,48 @@ export function describeDataStatus(result) {
     [DATA_STATUS.STALE]: "Desactualizado"
   };
   return labels[result?.status] ?? labels[DATA_STATUS.UNAVAILABLE];
+}
+
+export function createBicingLayerResult(payload, now = Date.now()) {
+  if (!payload || !Array.isArray(payload.observations) || payload.observations.length === 0) {
+    return { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: payload?.source ?? null };
+  }
+
+  const publishedAt = payload.publishedAt ?? null;
+  const latestTimestamp = publishedAt ?? payload.observations
+    .map((observation) => observation.observedAt)
+    .filter(Boolean)
+    .sort()
+    .at(-1);
+  const age = latestTimestamp ? now - Date.parse(latestTimestamp) : Number.POSITIVE_INFINITY;
+
+  return {
+    ...payload,
+    publishedAt,
+    status: age > BICING_STALE_AFTER_MS ? DATA_STATUS.STALE : DATA_STATUS.AVAILABLE
+  };
+}
+
+export function normalizeBicingFeeds(information, status, now = Date.now()) {
+  const stations = new Map((information?.data?.stations ?? []).map((station) => [String(station.station_id), station]));
+  const observations = (status?.data?.stations ?? []).flatMap((station) => {
+    const metadata = stations.get(String(station.station_id));
+    if (!metadata || !Number.isFinite(metadata.lat) || !Number.isFinite(metadata.lon)) return [];
+    return [{
+      stationId: String(station.station_id),
+      name: metadata.name,
+      latitude: metadata.lat,
+      longitude: metadata.lon,
+      mechanicalBikes: Number(station.num_bikes_available_types?.mechanical ?? station.num_bikes_available ?? 0),
+      electricBikes: Number(station.num_bikes_available_types?.ebike ?? station.num_bikes_available_types?.electric ?? 0),
+      docksAvailable: Number(station.num_docks_available ?? 0),
+      observedAt: station.last_reported ? new Date(Number(station.last_reported) * 1000).toISOString() : null
+    }];
+  });
+  const updated = status?.last_updated ? new Date(Number(status.last_updated) * 1000).toISOString() : null;
+  return createBicingLayerResult({
+    observations,
+    publishedAt: updated,
+    source: BICING_CANONICAL_SOURCE
+  }, now);
 }

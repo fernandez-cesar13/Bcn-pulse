@@ -1,5 +1,5 @@
 import { barrios } from "../src/fixtures/barrios.js";
-import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus } from "../src/domain.js";
+import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS } from "../src/domain.js";
 
 const store = createSelectionStore();
 const select = document.querySelector("#barrio");
@@ -8,6 +8,8 @@ const layers = [
   ["Bicing", "bicing"], ["Calidad del aire", "air"], ["Tráfico", "traffic"], ["Obras", "works"]
 ];
 const seam = createPublicDataSeam();
+let bicingResult = null;
+let bicingTimer = null;
 
 for (const district of [...new Set(barrios.map((barrio) => barrio.district))]) {
   const group = document.createElement("optgroup");
@@ -34,13 +36,57 @@ function render(id, isRemembered = false) {
     const card = document.createElement("article");
     card.className = "data-card unavailable";
     card.innerHTML = `<span class="data-icon" aria-hidden="true">—</span><div><h3>${name}</h3><p>${describeDataStatus({ status: DATA_STATUS.UNAVAILABLE })}</p><small>No hay observaciones para mostrar.</small></div>`;
-    seam.query({ barrioId: barrio.id, layer }).then((result) => {
+    const resultPromise = layer === "bicing" && bicingResult
+      ? Promise.resolve(bicingResult)
+      : seam.query({ barrioId: barrio.id, layer });
+    resultPromise.then((result) => {
       card.classList.toggle("stale", result.status === DATA_STATUS.STALE);
       card.querySelector("p").textContent = describeDataStatus(result);
-      card.querySelector("small").textContent = result.observations.length ? `${result.observations.length} observación(es) · ${result.publishedAt ?? "sin hora publicada"} · ${result.source ?? "Fuente canónica no publicada"}` : "No hay observaciones para mostrar.";
+      card.querySelector("small").textContent = result.observations.length ? `${result.observations.length} estación(es) · ${result.publishedAt ?? "sin hora publicada"} · ${result.source ?? "Fuente canónica no publicada"}` : "No hay observaciones para mostrar.";
+      if (layer === "bicing") renderBicingMarkers(result);
     });
     return card;
   }));
+}
+
+function renderBicingMarkers(result) {
+  const container = document.querySelector("#bicing-markers");
+  container.replaceChildren();
+  if (!document.querySelector("#bicing-toggle").checked || !result?.observations?.length) return;
+  const groups = new Map();
+  result.observations.forEach((station) => {
+    const left = Math.round((station.longitude - 2.08) / (2.25 - 2.08) * 100);
+    const top = Math.round((41.47 - station.latitude) / (41.47 - 41.32) * 100);
+    const key = `${left},${top}`;
+    groups.set(key, [...(groups.get(key) ?? []), station]);
+  });
+  groups.forEach((stations, key) => {
+    const [left, top] = key.split(",");
+    const marker = document.createElement("button");
+    marker.className = "bicing-marker";
+    marker.style.left = `${left}%`;
+    marker.style.top = `${top}%`;
+    const details = stations.map((station) => `${station.name}: ${station.mechanicalBikes} mecánicas · ${station.electricBikes} eléctricas · ${station.docksAvailable} anclajes · ${bicingResult.publishedAt ?? "sin hora publicada"} · ${bicingResult.source ?? "Fuente canónica no publicada"}`).join("\n");
+    marker.title = stations.length > 1 ? `${stations.length} estaciones Bicing\n${details}` : details;
+    marker.setAttribute("aria-label", marker.title);
+    marker.textContent = stations.length > 1 ? stations.length : "🚲";
+    marker.addEventListener("click", () => {
+      marker.title = details;
+    });
+    container.append(marker);
+  });
+}
+
+async function refreshBicing() {
+  try {
+    const response = await fetch("/api/bicing");
+    bicingResult = await response.json();
+  } catch {
+    bicingResult = { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null };
+  }
+  const selected = store.read();
+  if (selected) render(selected);
+  renderBicingMarkers(bicingResult);
 }
 
 function drawOfficialMap() {
@@ -63,6 +109,12 @@ select.addEventListener("change", () => {
   if (!select.value) return;
   store.write(select.value);
   render(select.value);
+});
+
+document.querySelector("#bicing-toggle").addEventListener("change", async (event) => {
+  if (event.target.checked && !bicingResult) await refreshBicing();
+  renderBicingMarkers(bicingResult);
+  if (event.target.checked && !bicingTimer) bicingTimer = setInterval(refreshBicing, BICING_REFRESH_INTERVAL_MS);
 });
 
 document.querySelector("#locate").addEventListener("click", () => {
