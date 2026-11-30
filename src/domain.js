@@ -9,6 +9,11 @@ export const DATA_STATUS = Object.freeze({
 export const BICING_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 export const BICING_STALE_AFTER_MS = 10 * 60 * 1000;
 export const BICING_CANONICAL_SOURCE = "https://api.bsmsa.eu/ext/api/bsm/gbfs/v2/en/";
+export const AIR_STALE_AFTER_MS = 60 * 60 * 1000;
+export const AIR_CANONICAL_SOURCE = "https://mediambient.gencat.cat/ca/05_ambits_dactuacio/atmosfera/qualitat_de_laire/";
+export const TRAFFIC_STALE_AFTER_MS = 15 * 60 * 1000;
+export const TRAFFIC_CANONICAL_SOURCE = "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/itineraris";
+export const TRAFFIC_STATES = Object.freeze(["fluido", "denso", "congestionado", "cortado"]);
 
 export function createSelectionStore(storage = globalThis.localStorage, key = "bcn-pulse:barrio") {
   return {
@@ -74,6 +79,70 @@ export function createBicingLayerResult(payload, now = Date.now()) {
   };
 }
 
+/*
+ * The official air-quality index and its thresholds belong to the publisher.
+ * Deliberately do not derive a category from pollutant values here: a source
+ * can change its index methodology without BCN Pulse silently changing it.
+ */
+export function createAirQualityLayerResult(payload, now = Date.now()) {
+  if (!payload || !Array.isArray(payload.observations) || payload.observations.length === 0) {
+    return {
+      status: DATA_STATUS.UNAVAILABLE,
+      observations: [],
+      publishedAt: null,
+      source: payload?.source ?? AIR_CANONICAL_SOURCE
+    };
+  }
+
+  const publishedAt = payload.publishedAt ?? null;
+  const latestTimestamp = publishedAt ?? payload.observations
+    .map((observation) => observation.observedAt)
+    .filter(Boolean)
+    .sort()
+    .at(-1);
+  const age = latestTimestamp ? now - Date.parse(latestTimestamp) : Number.POSITIVE_INFINITY;
+
+  return {
+    ...payload,
+    source: payload.source ?? AIR_CANONICAL_SOURCE,
+    publishedAt,
+    status: age > AIR_STALE_AFTER_MS ? DATA_STATUS.STALE : DATA_STATUS.AVAILABLE
+  };
+}
+
+function firstValue(record, names) {
+  return names.map((name) => record?.[name]).find((value) => value !== undefined && value !== null && value !== "");
+}
+
+export function normalizeAirQualityFeed(feed, now = Date.now()) {
+  const rows = feed?.observations ?? feed?.data?.observations ?? feed?.data ?? [];
+  const observations = (Array.isArray(rows) ? rows : []).flatMap((row) => {
+    const latitude = Number(firstValue(row, ["latitude", "lat", "y"]));
+    const longitude = Number(firstValue(row, ["longitude", "lon", "lng", "x"]));
+    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return [];
+
+    const category = firstValue(row, ["category", "qualityCategory", "qualitat", "indexCategory"]);
+    return [{
+      stationId: String(firstValue(row, ["stationId", "station_id", "codi", "id"]) ?? ""),
+      name: firstValue(row, ["name", "stationName", "nom", "estacio"]) ?? "Estación sin nombre",
+      latitude,
+      longitude,
+      category: category ?? null,
+      index: firstValue(row, ["index", "airQualityIndex", "ica", "valueIndex"]) ?? null,
+      values: row.values ?? row.pollutants ?? {},
+      observedAt: firstValue(row, ["observedAt", "observed_at", "timestamp", "data"]) ?? null
+    }];
+  });
+  const publishedAt = feed?.publishedAt ?? feed?.published_at ?? feed?.updatedAt ?? null;
+  return createAirQualityLayerResult({
+    observations,
+    publishedAt,
+    source: feed?.source ?? AIR_CANONICAL_SOURCE
+  }, now);
+}
+
+export const normalizeAirQualityFeeds = normalizeAirQualityFeed;
+
 export function normalizeBicingFeeds(stationInformation, stationStatus, now = Date.now()) {
   const stations = new Map((stationInformation?.data?.stations ?? []).map((station) => [String(station.station_id), station]));
   const observations = (stationStatus?.data?.stations ?? []).flatMap((station) => {
@@ -114,4 +183,132 @@ export function filterBicingObservationsByBarrio(result, barrio) {
   };
   const inBarrio = ([longitude, latitude]) => polygons.some((polygon) => contains([longitude, latitude], polygon[0]) && !polygon.slice(1).some((hole) => contains([longitude, latitude], hole)));
   return { ...result, observations: result.observations.filter(({ longitude, latitude }) => inBarrio([longitude, latitude])) };
+}
+
+function pointInBarrio([longitude, latitude], barrio) {
+  if (!barrio?.geometry) return false;
+  const polygons = barrio.geometry.type === "Polygon"
+    ? [barrio.geometry.coordinates]
+    : barrio.geometry.coordinates;
+  const contains = ([x, y], ring) => {
+    let inside = false;
+    for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index++) {
+      const [currentX, currentY] = ring[index];
+      const [previousX, previousY] = ring[previous];
+      if ((currentY > y) !== (previousY > y) && x < (previousX - currentX) * (y - currentY) / (previousY - currentY) + currentX) inside = !inside;
+    }
+    return inside;
+  };
+  return polygons.some((polygon) => contains([longitude, latitude], polygon[0]) && !polygon.slice(1).some((hole) => contains([longitude, latitude], hole)));
+}
+
+function distanceKm(from, to) {
+  const radians = (value) => value * Math.PI / 180;
+  const latitudeDelta = radians(to.latitude - from.latitude);
+  const longitudeDelta = radians(to.longitude - from.longitude);
+  const a = Math.sin(latitudeDelta / 2) ** 2
+    + Math.cos(radians(from.latitude)) * Math.cos(radians(to.latitude)) * Math.sin(longitudeDelta / 2) ** 2;
+  return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function filterAirObservationsByBarrio(result, barrio) {
+  const observations = result?.observations ?? [];
+  const inside = observations.filter((observation) => pointInBarrio([observation.longitude, observation.latitude], barrio));
+  if (inside.length) return { ...result, observations: inside.map((observation) => ({ ...observation, isReference: false })) };
+  const rings = barrio?.geometry
+    ? (barrio.geometry.type === "Polygon" ? barrio.geometry.coordinates : barrio.geometry.coordinates.flat())
+    : [];
+  const points = rings[0] ?? [];
+  const center = barrio?.centroid ?? (points.length
+    ? [points.reduce((sum, [longitude]) => sum + longitude, 0) / points.length, points.reduce((sum, [, latitude]) => sum + latitude, 0) / points.length]
+    : null);
+  if (!center || !observations.length) return { ...result, observations: [] };
+  const reference = observations
+    .map((observation) => ({ ...observation, distanceKm: distanceKm({ latitude: center[1], longitude: center[0] }, observation), isReference: true }))
+    .sort((a, b) => a.distanceKm - b.distanceKm)
+    .slice(0, 1);
+  return { ...result, observations: reference };
+}
+
+function normalizeTrafficState(value) {
+  const state = String(value ?? "").trim().toLowerCase();
+  const aliases = { fluida: "fluido", fluid: "fluido", densa: "denso", congestionada: "congestionado" };
+  const normalized = aliases[state] ?? state;
+  return TRAFFIC_STATES.includes(normalized) ? normalized : null;
+}
+
+export function createTrafficLayerResult(payload, now = Date.now()) {
+  const observations = payload?.observations?.filter(({ state }) => TRAFFIC_STATES.includes(state)) ?? [];
+  if (!observations.length) {
+    return {
+      status: DATA_STATUS.UNAVAILABLE,
+      observations: [],
+      publishedAt: null,
+      source: payload?.source ?? null
+    };
+  }
+
+  const publishedAt = payload.publishedAt ?? null;
+  const latestTimestamp = publishedAt ?? observations.map((observation) => observation.observedAt).filter(Boolean).sort().at(-1);
+  const age = latestTimestamp ? now - Date.parse(latestTimestamp) : Number.POSITIVE_INFINITY;
+  return {
+    ...payload,
+    observations,
+    publishedAt,
+    status: age > TRAFFIC_STALE_AFTER_MS ? DATA_STATUS.STALE : DATA_STATUS.AVAILABLE
+  };
+}
+
+export function normalizeTrafficFeed(feed, now = Date.now()) {
+  const rows = feed?.observations ?? feed?.data?.observations ?? feed?.data ?? [];
+  const observations = (Array.isArray(rows) ? rows : []).flatMap((row) => {
+    const state = normalizeTrafficState(firstValue(row, ["state", "status", "trafficState", "traffic_state", "estado"]));
+    if (!state) return [];
+    const tramoId = firstValue(row, ["tramoId", "tramo_id", "segmentId", "segment_id", "id"]);
+    return [{
+      tramoId: String(tramoId ?? ""),
+      name: firstValue(row, ["name", "tramoName", "segmentName", "nom"]) ?? "Tramo sin nombre",
+      state,
+      geometry: row.geometry ?? (row.coordinates ? { type: "LineString", coordinates: row.coordinates } : null),
+      observedAt: firstValue(row, ["observedAt", "observed_at", "timestamp", "data"]) ?? null
+    }];
+  });
+  return createTrafficLayerResult({
+    observations,
+    publishedAt: feed?.publishedAt ?? feed?.published_at ?? feed?.updatedAt ?? null,
+    source: feed?.source ?? TRAFFIC_CANONICAL_SOURCE
+  }, now);
+}
+
+export function filterTrafficObservationsByBarrio(result, barrio) {
+  const observations = result?.observations ?? [];
+  if (!barrio?.geometry) return { ...result, observations: [] };
+  const polygons = barrio.geometry.type === "Polygon" ? [barrio.geometry.coordinates] : barrio.geometry.coordinates;
+  const contains = ([x, y], ring) => {
+    let inside = false;
+    for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index++) {
+      const [currentX, currentY] = ring[index];
+      const [previousX, previousY] = ring[previous];
+      if ((currentY > y) !== (previousY > y) && x < (previousX - currentX) * (y - currentY) / (previousY - currentY) + currentX) inside = !inside;
+    }
+    return inside;
+  };
+  const pointInPolygon = ([longitude, latitude], polygon) => contains([longitude, latitude], polygon[0]) && !polygon.slice(1).some((hole) => contains([longitude, latitude], hole));
+  const orientation = ([ax, ay], [bx, by], [cx, cy]) => (by - ay) * (cx - bx) - (bx - ax) * (cy - by);
+  const onSegment = ([ax, ay], [bx, by], [px, py]) => Math.min(ax, bx) <= px && px <= Math.max(ax, bx) && Math.min(ay, by) <= py && py <= Math.max(ay, by);
+  const intersects = (a, b, c, d) => {
+    const first = orientation(a, b, c), second = orientation(a, b, d);
+    const third = orientation(c, d, a), fourth = orientation(c, d, b);
+    return first * second < 0 && third * fourth < 0
+      || first === 0 && onSegment(a, b, c)
+      || second === 0 && onSegment(a, b, d)
+      || third === 0 && onSegment(c, d, a)
+      || fourth === 0 && onSegment(c, d, b);
+  };
+  const lineIntersectsPolygon = (line, polygon) => line.some((point, index) => pointInPolygon(point, polygon) || (index > 0 && polygon[0].some((_, edgeIndex) => intersects(line[index - 1], point, polygon[0][edgeIndex], polygon[0][(edgeIndex + 1) % polygon[0].length]))));
+  const coordinates = (geometry) => geometry?.type === "LineString" ? [geometry.coordinates] : geometry?.type === "MultiLineString" ? geometry.coordinates : [];
+  return {
+    ...result,
+    observations: observations.filter(({ geometry }) => coordinates(geometry).some((line) => polygons.some((polygon) => lineIntersectsPolygon(line, polygon))))
+  };
 }

@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BICING_CANONICAL_SOURCE, createBicingLayerResult, normalizeBicingFeeds } from "./src/domain.js";
+import { AIR_CANONICAL_SOURCE, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed } from "./src/domain.js";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
@@ -11,6 +11,8 @@ const bicingFeeds = {
   status: `${BICING_CANONICAL_SOURCE}station_status`
 };
 let lastBicingResult = null;
+let lastAirResult = null;
+let lastTrafficResult = null;
 
 async function bicingResponse(response) {
   try {
@@ -32,9 +34,47 @@ async function bicingResponse(response) {
   }
 }
 
+async function airResponse(response) {
+  try {
+    if (!process.env.AIR_QUALITY_API_URL) throw new Error("Air source not configured");
+    const sourceResponse = await fetch(process.env.AIR_QUALITY_API_URL);
+    if (!sourceResponse.ok) throw new Error("Air feed unavailable");
+    const result = normalizeAirQualityFeed(await sourceResponse.json());
+    lastAirResult = result;
+    response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    response.end(JSON.stringify(result));
+  } catch {
+    response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    const result = lastAirResult
+      ? createAirQualityLayerResult(lastAirResult)
+      : { status: "unavailable", observations: [], publishedAt: null, source: AIR_CANONICAL_SOURCE };
+    response.end(JSON.stringify(result));
+  }
+}
+
+async function trafficResponse(response) {
+  try {
+    if (!process.env.TRAFFIC_API_URL) throw new Error("Traffic source not configured");
+    const sourceResponse = await fetch(process.env.TRAFFIC_API_URL);
+    if (!sourceResponse.ok) throw new Error("Traffic feed unavailable");
+    const result = normalizeTrafficFeed(await sourceResponse.json());
+    if (result.status !== "unavailable") lastTrafficResult = result;
+    response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    response.end(JSON.stringify(result));
+  } catch {
+    response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    const result = lastTrafficResult
+      ? createTrafficLayerResult(lastTrafficResult)
+      : { status: "unavailable", observations: [], publishedAt: null, source: TRAFFIC_CANONICAL_SOURCE };
+    response.end(JSON.stringify(result));
+  }
+}
+
 createServer(async (request, response) => {
   const pathname = new URL(request.url, "http://localhost").pathname;
   if (pathname === "/api/bicing") return bicingResponse(response);
+  if (pathname === "/api/air") return airResponse(response);
+  if (pathname === "/api/traffic") return trafficResponse(response);
   const requested = pathname === "/" ? "/public/index.html" : pathname;
   const file = normalize(join(root, requested));
   if (!file.startsWith(root)) return response.writeHead(403).end();

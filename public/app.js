@@ -1,5 +1,5 @@
 import { barrios } from "../src/fixtures/barrios.js";
-import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, filterBicingObservationsByBarrio } from "../src/domain.js";
+import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio } from "../src/domain.js";
 
 const store = createSelectionStore();
 const select = document.querySelector("#barrio");
@@ -10,6 +10,8 @@ const layers = [
 const seam = createPublicDataSeam();
 const MAP_BOUNDS = Object.freeze({ minLongitude: 2.08, maxLongitude: 2.25, minLatitude: 41.32, maxLatitude: 41.47 });
 let bicingResult = null;
+let airResult = null;
+let trafficResult = null;
 let bicingTimer = null;
 
 for (const district of [...new Set(barrios.map((barrio) => barrio.district))]) {
@@ -37,18 +39,111 @@ function render(id, isRemembered = false) {
     const card = document.createElement("article");
     card.className = "data-card unavailable";
     card.innerHTML = `<span class="data-icon" aria-hidden="true">—</span><div><h3>${name}</h3><p>${describeDataStatus({ status: DATA_STATUS.UNAVAILABLE })}</p><small>No hay observaciones para mostrar.</small></div>`;
-    const resultPromise = layer === "bicing" && bicingResult
-      ? Promise.resolve(bicingResult)
-      : seam.query({ barrioId: barrio.id, layer });
-    resultPromise.then((result) => {
-      const displayResult = layer === "bicing" ? filterBicingObservationsByBarrio(result, barrio) : result;
+      const resultPromise = layer === "bicing" && bicingResult
+        ? Promise.resolve(bicingResult)
+        : layer === "air" && airResult
+          ? Promise.resolve(airResult)
+        : layer === "traffic" && trafficResult
+          ? Promise.resolve(trafficResult)
+        : seam.query({ barrioId: barrio.id, layer });
+      resultPromise.then((result) => {
+      const displayResult = layer === "bicing"
+        ? filterBicingObservationsByBarrio(result, barrio)
+        : layer === "air" ? filterAirObservationsByBarrio(result, barrio)
+          : layer === "traffic" ? filterTrafficObservationsByBarrio(result, barrio) : result;
       card.classList.toggle("stale", displayResult.status === DATA_STATUS.STALE);
       card.querySelector("p").textContent = describeDataStatus(displayResult);
-      card.querySelector("small").textContent = displayResult.observations.length ? `${displayResult.observations.length} estación(es) · ${displayResult.publishedAt ?? "sin hora publicada"} · ${displayResult.source ?? "Fuente canónica no publicada"}` : "No hay observaciones para mostrar.";
+      card.querySelector("small").textContent = displayResult.observations.length
+        ? `${displayResult.observations.length} ${layer === "traffic" ? "Tramo(s)" : "estación(es)"} · ${displayResult.publishedAt ?? "sin hora publicada"} · ${displayResult.source ?? "Fuente canónica no publicada"}`
+        : "No hay observaciones para mostrar.";
       if (layer === "bicing") renderBicingMarkers(result, displayResult);
+      if (layer === "air") renderAirMarkers(displayResult);
+      if (layer === "traffic") renderTraffic(displayResult);
     });
     return card;
   }));
+}
+
+function formatDistance(distanceKm) {
+  return distanceKm < 1 ? `${Math.round(distanceKm * 1000)} m` : `${distanceKm.toFixed(1)} km`;
+}
+
+function formatAirValues(values) {
+  return Object.entries(values ?? {}).map(([key, value]) => {
+    if (value && typeof value === "object") return `${key}: ${value.value ?? "—"}${value.unit ? ` ${value.unit}` : ""}`;
+    return `${key}: ${value}`;
+  }).join(" · ");
+}
+
+function renderAirMarkers(selectedResult) {
+  const container = document.querySelector("#air-markers");
+  const details = document.querySelector("#air-details");
+  container.replaceChildren();
+  details.replaceChildren();
+  details.hidden = !document.querySelector("#air-toggle").checked || !selectedResult?.observations?.length;
+  if (details.hidden) return;
+  selectedResult.observations.forEach((station) => {
+    const category = station.category ?? "Categoría no publicada";
+    const item = document.createElement("article");
+    item.className = `air-station air-${String(station.category ?? "unknown").toLowerCase()}`;
+    const values = formatAirValues(station.values);
+    item.innerHTML = `<strong>${station.name}</strong><span>${category}${station.index !== null ? ` · índice ${station.index}` : ""}</span><span>${values || "Valores no publicados"}${station.isReference ? ` · estación cercana (${formatDistance(station.distanceKm)})` : ""}</span><small>${selectedResult.status === DATA_STATUS.STALE ? "⚠ Dato desactualizado · " : ""}${selectedResult.publishedAt ?? "sin hora publicada"} · ${selectedResult.source ?? "Fuente canónica no publicada"}</small>`;
+    details.append(item);
+    const marker = document.createElement("button");
+    marker.className = "air-marker";
+    marker.style.left = `${(station.longitude - MAP_BOUNDS.minLongitude) / (MAP_BOUNDS.maxLongitude - MAP_BOUNDS.minLongitude) * 100}%`;
+    marker.style.top = `${(MAP_BOUNDS.maxLatitude - station.latitude) / (MAP_BOUNDS.maxLatitude - MAP_BOUNDS.minLatitude) * 100}%`;
+    const normalizedCategory = String(station.category ?? "").toLowerCase();
+    marker.textContent = normalizedCategory === "buena" || normalizedCategory === "bona" ? "✓" : normalizedCategory === "regular" ? "!" : normalizedCategory === "mala" || normalizedCategory === "dolenta" ? "×" : "?";
+    marker.title = `${station.name}: ${category}${station.isReference ? ` · zona de referencia, a ${formatDistance(station.distanceKm)}` : ""}`;
+    marker.setAttribute("aria-label", marker.title);
+    container.append(marker);
+  });
+}
+
+function renderTraffic(selectedResult) {
+  const svg = document.querySelector("#traffic-segments");
+  const details = document.querySelector("#traffic-details");
+  svg.replaceChildren();
+  details.replaceChildren();
+  details.hidden = !document.querySelector("#traffic-toggle").checked || !selectedResult?.observations?.length;
+  if (details.hidden) return;
+  selectedResult.observations.forEach((tramo) => {
+    const item = document.createElement("article");
+    item.className = `traffic-tramo traffic-${tramo.state}`;
+    item.innerHTML = `<strong>${tramo.name}</strong><span>Estado: ${tramo.state}</span><small>${selectedResult.status === DATA_STATUS.STALE ? "⚠ Dato desactualizado · " : ""}${selectedResult.publishedAt ?? "sin hora publicada"} · ${selectedResult.source ?? "Fuente canónica no publicada"}</small>`;
+    details.append(item);
+    const coordinates = tramo.geometry?.type === "LineString" ? tramo.geometry.coordinates : [];
+    if (coordinates.length < 2) return;
+    const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
+    line.setAttribute("points", coordinates.map(([longitude, latitude]) => `${(longitude - MAP_BOUNDS.minLongitude) / (MAP_BOUNDS.maxLongitude - MAP_BOUNDS.minLongitude) * 100},${(MAP_BOUNDS.maxLatitude - latitude) / (MAP_BOUNDS.maxLatitude - MAP_BOUNDS.minLatitude) * 100}`).join(" "));
+    line.setAttribute("class", `traffic-line traffic-${tramo.state}`);
+    line.setAttribute("aria-label", `${tramo.name}: ${tramo.state}`);
+    svg.append(line);
+  });
+}
+
+async function refreshAir() {
+  try {
+    const response = await fetch("/api/air");
+    airResult = await response.json();
+  } catch {
+    if (!airResult) airResult = { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null };
+  }
+  const selected = store.read();
+  if (selected) render(selected);
+}
+
+async function refreshTraffic() {
+  try {
+    const response = await fetch("/api/traffic");
+    trafficResult = await response.json();
+  } catch {
+    if (!trafficResult) trafficResult = { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null };
+  }
+  const selected = store.read();
+  const barrio = selected && barrios.find((item) => item.id === selected);
+  renderTraffic(barrio ? filterTrafficObservationsByBarrio(trafficResult, barrio) : trafficResult);
 }
 
 function renderBicingMarkers(result, selectedResult = result) {
@@ -131,6 +226,20 @@ document.querySelector("#bicing-toggle").addEventListener("change", async (event
     clearInterval(bicingTimer);
     bicingTimer = null;
   }
+});
+
+document.querySelector("#air-toggle").addEventListener("change", async (event) => {
+  if (event.target.checked && !airResult) await refreshAir();
+  const selected = store.read();
+  const barrio = selected && barrios.find((item) => item.id === selected);
+  renderAirMarkers(barrio ? filterAirObservationsByBarrio(airResult, barrio) : airResult);
+});
+
+document.querySelector("#traffic-toggle").addEventListener("change", async (event) => {
+  if (event.target.checked && !trafficResult) await refreshTraffic();
+  const selected = store.read();
+  const barrio = selected && barrios.find((item) => item.id === selected);
+  renderTraffic(barrio ? filterTrafficObservationsByBarrio(trafficResult, barrio) : trafficResult);
 });
 
 document.querySelector("#locate").addEventListener("click", () => {

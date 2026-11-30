@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { barrios } from "../src/fixtures/barrios.js";
-import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createBicingLayerResult, normalizeBicingFeeds, filterBicingObservationsByBarrio } from "../src/domain.js";
+import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createAirQualityLayerResult, createBicingLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, createTrafficLayerResult, normalizeTrafficFeed, filterTrafficObservationsByBarrio, TRAFFIC_STATES } from "../src/domain.js";
 
 test("expone exactamente los 73 barrios con geometría oficial versionada", () => {
   assert.equal(barrios.length, 73);
@@ -84,4 +84,90 @@ test("el resumen de barrio solo incluye estaciones dentro de su geometría", () 
   });
 
   assert.deepEqual(result.observations.map(({ stationId }) => stationId), ["inside"]);
+});
+
+test("calidad del aire conserva el índice y la categoría oficiales y marca una lectura de más de una hora", () => {
+  const result = createAirQualityLayerResult({
+    source: "fuente oficial",
+    publishedAt: "2026-01-02T08:59:00Z",
+    observations: [{ stationId: "A1", category: "mala", index: 120, values: { NO2: { value: 80, unit: "µg/m³" } } }]
+  }, Date.parse("2026-01-02T10:00:00Z"));
+
+  assert.equal(result.status, DATA_STATUS.STALE);
+  assert.equal(result.observations[0].category, "mala");
+  assert.equal(result.observations[0].index, 120);
+  assert.equal(result.source, "fuente oficial");
+});
+
+test("la normalización del aire no inventa categoría si la fuente no la publica", () => {
+  const result = normalizeAirQualityFeed({
+    publishedAt: "2026-01-02T10:00:00Z",
+    data: [{ station_id: "A1", name: "Estación Norte", lat: 41.4, lon: 2.1, value: 14 }]
+  }, Date.parse("2026-01-02T10:00:00Z"));
+
+  assert.equal(result.observations[0].category, null);
+  assert.equal(result.observations[0].index, null);
+});
+
+test("si el barrio no tiene estación, devuelve una única estación cercana con distancia y referencia explícitas", () => {
+  const result = filterAirObservationsByBarrio({
+    status: DATA_STATUS.AVAILABLE,
+    observations: [
+      { stationId: "near", latitude: 41.01, longitude: 2.01 },
+      { stationId: "far", latitude: 41.2, longitude: 2.2 }
+    ]
+  }, {
+    geometry: { type: "Polygon", coordinates: [[[2, 41], [2, 41.001], [2.001, 41.001], [2.001, 41], [2, 41]]] }
+  });
+
+  assert.equal(result.observations.length, 1);
+  assert.equal(result.observations[0].stationId, "near");
+  assert.equal(result.observations[0].isReference, true);
+  assert.ok(result.observations[0].distanceKm > 0);
+});
+
+test("tráfico conserva estados categóricos y marca tramos de más de quince minutos", () => {
+  const result = createTrafficLayerResult({
+    source: "fuente oficial de tráfico",
+    publishedAt: "2026-01-02T09:44:00Z",
+    observations: [
+      { tramoId: "t-1", name: "Gran Via", state: "congestionado", score: 99 }
+    ]
+  }, Date.parse("2026-01-02T10:00:00Z"));
+
+  assert.equal(result.status, DATA_STATUS.STALE);
+  assert.deepEqual(result.observations[0], { tramoId: "t-1", name: "Gran Via", state: "congestionado", score: 99 });
+  assert.equal(result.source, "fuente oficial de tráfico");
+  assert.deepEqual(TRAFFIC_STATES, ["fluido", "denso", "congestionado", "cortado"]);
+});
+
+test("normaliza tráfico sin inventar estados y filtra tramos por barrio", () => {
+  const result = normalizeTrafficFeed({
+    published_at: "2026-01-02T10:00:00Z",
+    data: [
+      { id: "inside", name: "Tramo interior", estado: "fluido", geometry: { type: "LineString", coordinates: [[2, 41], [2.1, 41.1]] } },
+      { id: "crossing", name: "Tramo transversal", estado: "denso", geometry: { type: "LineString", coordinates: [[1.9, 41.1], [2.3, 41.1]] } },
+      { id: "unknown", name: "Sin estado", estado: "desconocido", geometry: { type: "LineString", coordinates: [[2, 41], [2.1, 41.1]] } },
+      { id: "outside", name: "Tramo exterior", estado: "cortado", geometry: { type: "LineString", coordinates: [[2.3, 41.3], [2.4, 41.4]] } }
+    ]
+  }, Date.parse("2026-01-02T10:00:00Z"));
+
+  assert.deepEqual(result.observations.map(({ tramoId, state }) => ({ tramoId, state })), [
+    { tramoId: "inside", state: "fluido" },
+    { tramoId: "crossing", state: "denso" },
+    { tramoId: "outside", state: "cortado" }
+  ]);
+  const selected = filterTrafficObservationsByBarrio(result, {
+    geometry: { type: "Polygon", coordinates: [[[2, 41], [2.2, 41], [2.2, 41.2], [2, 41.2], [2, 41]]] }
+  });
+  assert.deepEqual(selected.observations.map(({ tramoId }) => tramoId), ["inside", "crossing"]);
+});
+
+test("fallo de tráfico sin observación previa devuelve no disponible", () => {
+  assert.deepEqual(createTrafficLayerResult(null), {
+    status: DATA_STATUS.UNAVAILABLE,
+    observations: [],
+    publishedAt: null,
+    source: null
+  });
 });
