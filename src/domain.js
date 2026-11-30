@@ -74,9 +74,9 @@ export function createBicingLayerResult(payload, now = Date.now()) {
   };
 }
 
-export function normalizeBicingFeeds(information, status, now = Date.now()) {
-  const stations = new Map((information?.data?.stations ?? []).map((station) => [String(station.station_id), station]));
-  const observations = (status?.data?.stations ?? []).flatMap((station) => {
+export function normalizeBicingFeeds(stationInformation, stationStatus, now = Date.now()) {
+  const stations = new Map((stationInformation?.data?.stations ?? []).map((station) => [String(station.station_id), station]));
+  const observations = (stationStatus?.data?.stations ?? []).flatMap((station) => {
     const metadata = stations.get(String(station.station_id));
     if (!metadata || !Number.isFinite(metadata.lat) || !Number.isFinite(metadata.lon)) return [];
     return [{
@@ -90,10 +90,28 @@ export function normalizeBicingFeeds(information, status, now = Date.now()) {
       observedAt: station.last_reported ? new Date(Number(station.last_reported) * 1000).toISOString() : null
     }];
   });
-  const updated = status?.last_updated ? new Date(Number(status.last_updated) * 1000).toISOString() : null;
+  const updated = stationStatus?.last_updated ? new Date(Number(stationStatus.last_updated) * 1000).toISOString() : null;
   return createBicingLayerResult({
     observations,
     publishedAt: updated,
     source: BICING_CANONICAL_SOURCE
   }, now);
+}
+
+export function filterBicingObservationsByBarrio(result, barrio) {
+  if (!result?.observations?.length || !barrio?.geometry) return { ...result, observations: [] };
+  const polygons = barrio.geometry.type === "Polygon"
+    ? [barrio.geometry.coordinates]
+    : barrio.geometry.coordinates;
+  const contains = ([x, y], ring) => {
+    let inside = false;
+    for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index++) {
+      const [currentX, currentY] = ring[index];
+      const [previousX, previousY] = ring[previous];
+      if ((currentY > y) !== (previousY > y) && x < (previousX - currentX) * (y - currentY) / (previousY - currentY) + currentX) inside = !inside;
+    }
+    return inside;
+  };
+  const inBarrio = ([longitude, latitude]) => polygons.some((polygon) => contains([longitude, latitude], polygon[0]) && !polygon.slice(1).some((hole) => contains([longitude, latitude], hole)));
+  return { ...result, observations: result.observations.filter(({ longitude, latitude }) => inBarrio([longitude, latitude])) };
 }

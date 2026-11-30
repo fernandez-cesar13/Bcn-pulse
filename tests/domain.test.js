@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { barrios } from "../src/fixtures/barrios.js";
-import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createBicingLayerResult, normalizeBicingFeeds } from "../src/domain.js";
+import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createBicingLayerResult, normalizeBicingFeeds, filterBicingObservationsByBarrio } from "../src/domain.js";
 
 test("expone exactamente los 73 barrios con geometría oficial versionada", () => {
   assert.equal(barrios.length, 73);
@@ -70,4 +70,18 @@ test("normaliza el estado GBFS oficial junto con la información de estaciones",
     mechanicalBikes: 3, electricBikes: 2, docksAvailable: 7,
     observedAt: "2026-01-02T07:59:00.000Z"
   });
+});
+
+test("el resumen de barrio solo incluye estaciones dentro de su geometría", () => {
+  const result = filterBicingObservationsByBarrio({
+    status: DATA_STATUS.AVAILABLE,
+    observations: [
+      { stationId: "inside", longitude: 2.1, latitude: 41.1 },
+      { stationId: "outside", longitude: 2.3, latitude: 41.3 }
+    ]
+  }, {
+    geometry: { type: "Polygon", coordinates: [[[2, 41], [2.2, 41], [2.2, 41.2], [2, 41.2], [2, 41]]] }
+  });
+
+  assert.deepEqual(result.observations.map(({ stationId }) => stationId), ["inside"]);
 });

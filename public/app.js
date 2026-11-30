@@ -1,5 +1,5 @@
 import { barrios } from "../src/fixtures/barrios.js";
-import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS } from "../src/domain.js";
+import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, filterBicingObservationsByBarrio } from "../src/domain.js";
 
 const store = createSelectionStore();
 const select = document.querySelector("#barrio");
@@ -8,6 +8,7 @@ const layers = [
   ["Bicing", "bicing"], ["Calidad del aire", "air"], ["Tráfico", "traffic"], ["Obras", "works"]
 ];
 const seam = createPublicDataSeam();
+const MAP_BOUNDS = Object.freeze({ minLongitude: 2.08, maxLongitude: 2.25, minLatitude: 41.32, maxLatitude: 41.47 });
 let bicingResult = null;
 let bicingTimer = null;
 
@@ -40,23 +41,33 @@ function render(id, isRemembered = false) {
       ? Promise.resolve(bicingResult)
       : seam.query({ barrioId: barrio.id, layer });
     resultPromise.then((result) => {
-      card.classList.toggle("stale", result.status === DATA_STATUS.STALE);
-      card.querySelector("p").textContent = describeDataStatus(result);
-      card.querySelector("small").textContent = result.observations.length ? `${result.observations.length} estación(es) · ${result.publishedAt ?? "sin hora publicada"} · ${result.source ?? "Fuente canónica no publicada"}` : "No hay observaciones para mostrar.";
-      if (layer === "bicing") renderBicingMarkers(result);
+      const displayResult = layer === "bicing" ? filterBicingObservationsByBarrio(result, barrio) : result;
+      card.classList.toggle("stale", displayResult.status === DATA_STATUS.STALE);
+      card.querySelector("p").textContent = describeDataStatus(displayResult);
+      card.querySelector("small").textContent = displayResult.observations.length ? `${displayResult.observations.length} estación(es) · ${displayResult.publishedAt ?? "sin hora publicada"} · ${displayResult.source ?? "Fuente canónica no publicada"}` : "No hay observaciones para mostrar.";
+      if (layer === "bicing") renderBicingMarkers(result, displayResult);
     });
     return card;
   }));
 }
 
-function renderBicingMarkers(result) {
+function renderBicingMarkers(result, selectedResult = result) {
   const container = document.querySelector("#bicing-markers");
+  const details = document.querySelector("#bicing-details");
   container.replaceChildren();
-  if (!document.querySelector("#bicing-toggle").checked || !result?.observations?.length) return;
+  details.replaceChildren();
+  details.hidden = !document.querySelector("#bicing-toggle").checked || !selectedResult?.observations?.length;
+  if (details.hidden) return;
+  selectedResult.observations.forEach((station) => {
+    const item = document.createElement("article");
+    item.className = "bicing-station";
+    item.innerHTML = `<strong>${station.name}</strong><span>${station.mechanicalBikes} mecánicas · ${station.electricBikes} eléctricas · ${station.docksAvailable} anclajes</span><small>${selectedResult.publishedAt ?? "sin hora publicada"} · ${selectedResult.source ?? "Fuente canónica no publicada"}</small>`;
+    details.append(item);
+  });
   const groups = new Map();
   result.observations.forEach((station) => {
-    const left = Math.round((station.longitude - 2.08) / (2.25 - 2.08) * 100);
-    const top = Math.round((41.47 - station.latitude) / (41.47 - 41.32) * 100);
+    const left = Math.round((station.longitude - MAP_BOUNDS.minLongitude) / (MAP_BOUNDS.maxLongitude - MAP_BOUNDS.minLongitude) * 100);
+    const top = Math.round((MAP_BOUNDS.maxLatitude - station.latitude) / (MAP_BOUNDS.maxLatitude - MAP_BOUNDS.minLatitude) * 100);
     const key = `${left},${top}`;
     groups.set(key, [...(groups.get(key) ?? []), station]);
   });
@@ -82,11 +93,11 @@ async function refreshBicing() {
     const response = await fetch("/api/bicing");
     bicingResult = await response.json();
   } catch {
-    bicingResult = { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null };
+    if (!bicingResult) bicingResult = { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null };
   }
   const selected = store.read();
   if (selected) render(selected);
-  renderBicingMarkers(bicingResult);
+  renderBicingMarkers(bicingResult, selected ? filterBicingObservationsByBarrio(bicingResult, barrios.find((barrio) => barrio.id === selected)) : bicingResult);
 }
 
 function drawOfficialMap() {
@@ -113,8 +124,13 @@ select.addEventListener("change", () => {
 
 document.querySelector("#bicing-toggle").addEventListener("change", async (event) => {
   if (event.target.checked && !bicingResult) await refreshBicing();
-  renderBicingMarkers(bicingResult);
+  const selected = store.read();
+  renderBicingMarkers(bicingResult, selected ? filterBicingObservationsByBarrio(bicingResult, barrios.find((barrio) => barrio.id === selected)) : bicingResult);
   if (event.target.checked && !bicingTimer) bicingTimer = setInterval(refreshBicing, BICING_REFRESH_INTERVAL_MS);
+  if (!event.target.checked && bicingTimer) {
+    clearInterval(bicingTimer);
+    bicingTimer = null;
+  }
 });
 
 document.querySelector("#locate").addEventListener("click", () => {
