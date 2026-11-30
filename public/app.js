@@ -1,11 +1,36 @@
 import { barrios } from "../src/fixtures/barrios.js";
 import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
+import { createLanguageStore, translate } from "../src/i18n.js";
 
 const store = createSelectionStore();
+const languageStore = createLanguageStore();
+let language = languageStore.read();
+const t = (key) => translate(language, key);
+function applyLanguage() {
+  document.documentElement.lang = language;
+  document.querySelectorAll("[data-i18n]").forEach((element) => { element.textContent = t(element.dataset.i18n); });
+  document.querySelectorAll("[data-i18n-attr]").forEach((element) => {
+    element.dataset.i18nAttr.split(",").forEach((entry) => {
+      const [attribute, key] = entry.split(":");
+      element.setAttribute(attribute, t(key));
+    });
+  });
+  document.title = t("app.title");
+}
+applyLanguage();
+const languageSelect = document.querySelector("#language");
+languageSelect.value = language;
+languageSelect.addEventListener("change", () => {
+  language = languageStore.write(languageSelect.value);
+  applyLanguage();
+  layers = [[t("layer.bicing"), "bicing"], [t("layer.air"), "air"], [t("layer.traffic"), "traffic"], [t("layer.works"), "works"]];
+  historyNames = { bicing: t("layer.bicing"), air: t("layer.air"), traffic: t("layer.traffic"), works: t("layer.works") };
+  if (store.read()) render(store.read());
+});
 const select = document.querySelector("#barrio");
 const summary = document.querySelector("#summary");
-const layers = [
-  ["Bicing", "bicing"], ["Calidad del aire", "air"], ["Tráfico", "traffic"], ["Obras", "works"]
+let layers = [
+  [t("layer.bicing"), "bicing"], [t("layer.air"), "air"], [t("layer.traffic"), "traffic"], [t("layer.works"), "works"]
 ];
 const seam = createPublicDataSeam();
 const MAP_BOUNDS = Object.freeze({ minLongitude: 2.08, maxLongitude: 2.25, minLatitude: 41.32, maxLatitude: 41.47 });
@@ -209,7 +234,7 @@ function renderSummaryCards(barrio) {
   }));
 }
 
-const historyNames = { bicing: "Bicing", air: "Calidad del aire", traffic: "Tráfico", works: "Obras" };
+let historyNames = { bicing: t("layer.bicing"), air: t("layer.air"), traffic: t("layer.traffic"), works: t("layer.works") };
 const historyUnits = { bicing: "bicicletas y anclajes", air: "índice publicado", traffic: "estado categórico", works: "cambios publicados" };
 
 function historyValueLabel(layer, value) {

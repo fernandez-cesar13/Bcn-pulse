@@ -1,0 +1,32 @@
+# Metodología pública
+
+BCN Pulse consulta datos oficiales de Barcelona y los muestra por **Barrio** sin interpolar observaciones ni presentar agregados como mediciones.
+
+## Fuentes, cobertura y frecuencia
+
+| Capa | Fuente canónica | Cobertura | Frecuencia objetivo |
+|---|---|---|---|
+| Bicing | [GBFS Bicing](https://api.bsmsa.eu/ext/api/bsm/gbfs/v2/en/) | estaciones publicadas por Bicing | 5 minutos |
+| Calidad del aire | [Generalitat de Catalunya](https://mediambient.gencat.cat/ca/05_ambits_dactuacio/atmosfera/qualitat_de_laire/) | estaciones oficiales; estación cercana como zona de referencia | según publicación |
+| Tráfico | [Open Data Barcelona](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/itineraris) | Tramos publicados | según publicación |
+| Obras | [Open Data Barcelona](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres) | obras publicadas | según publicación |
+
+Cada observación conserva la fuente y la hora publicada. Si la fuente no publica hora, se muestra “hora no disponible”; nunca se sustituye por la hora de recepción.
+
+## Limitaciones y fallos
+
+Una capa que falla conserva su última observación válida y la marca como desactualizada. Si nunca hubo una observación válida, se muestra como no disponible. Los huecos históricos se conservan y no se rellenan. Las geometrías de los 73 Barrios tienen una versión identificable en `src/fixtures/barrios.js`.
+
+La ingesta reintenta como máximo dos veces (tres intentos totales), con espera entre intentos. Tras agotar los intentos se registra el fallo y, si se configura `TECHNICAL_CONTACT_WEBHOOK_URL`, se envía un aviso al contacto técnico indicado en `TECHNICAL_CONTACT_EMAIL`; no se generan reintentos infinitos.
+
+## Licencias y atribución
+
+Las fuentes oficiales se enlazan arriba y sus condiciones deben revisarse antes de cambiar de proveedor. La interfaz atribuye “Datos oficiales” y enlaza esta metodología. La aplicación no incorpora un mapa de terceros: las geometrías versionadas se sirven desde el propio proyecto.
+
+## Privacidad y analítica
+
+No se usan cookies no esenciales ni se guarda la ubicación del dispositivo. La selección de Barrio y el idioma se guardan únicamente en el almacenamiento local del navegador. Las Alertas solo conservan el mínimo necesario para entregar y cancelar correo.
+
+## Verificación manual
+
+Antes de cada lanzamiento se comparan tres capturas de BCN Pulse con la fuente oficial en momentos distintos (mañana, tarde y otro día). Se anotan fecha, Capa, identificador consultado, valor publicado, valor mostrado y enlace de la fuente en el registro de lanzamiento.

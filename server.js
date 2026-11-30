@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { AIR_CANONICAL_SOURCE, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, WORKS_CANONICAL_SOURCE, DATA_STATUS, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed, normalizeWorksFeed, createWorksTracker, createWorksLayerResult, createHistoricalStore, queryHistorical, filterAirObservationsByBarrio, filterWorksObservationsByBarrio } from "./src/domain.js";
 import { barrios } from "./src/fixtures/barrios.js";
 import { ALERT_CONDITIONS, createAlertService } from "./src/alerts.js";
+import { createRetryPolicy } from "./src/operations.js";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
@@ -26,6 +27,35 @@ const alertService = createAlertService({
     if (process.env.ALERT_EMAIL_LOG === "true") console.log(JSON.stringify(message));
   }
 });
+const sourceRetryPolicy = createRetryPolicy({
+  retries: Number(process.env.SOURCE_RETRIES ?? 2),
+  delayMs: Number(process.env.SOURCE_RETRY_DELAY_MS ?? 250)
+});
+
+async function fetchWithLimitedRetries(url) {
+  const result = await sourceRetryPolicy.run(async () => {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Source responded ${response.status}`);
+    return response;
+  });
+  if (!result.ok) {
+    const contact = process.env.TECHNICAL_CONTACT_EMAIL ?? "contacto técnico no configurado";
+    console.error(`[BCN Pulse] fallo de ingesta tras ${result.attempts} intentos; contactar: ${contact}`, result.error);
+    if (process.env.TECHNICAL_CONTACT_WEBHOOK_URL) {
+      try {
+        await fetch(process.env.TECHNICAL_CONTACT_WEBHOOK_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ kind: "ingestion-failure", source: url, attempts: result.attempts, contact })
+        });
+      } catch (notificationError) {
+        console.error("[BCN Pulse] no se pudo notificar al contacto técnico", notificationError);
+      }
+    }
+    throw result.error;
+  }
+  return result.value;
+}
 
 function readJson(request) {
   return new Promise((resolve, reject) => {
@@ -92,10 +122,9 @@ function alertAction(request, response, action) {
 async function bicingResponse(response) {
   try {
     const [informationResponse, statusResponse] = await Promise.all([
-      fetch(bicingFeeds.information),
-      fetch(bicingFeeds.status)
+      fetchWithLimitedRetries(bicingFeeds.information),
+      fetchWithLimitedRetries(bicingFeeds.status)
     ]);
-    if (!informationResponse.ok || !statusResponse.ok) throw new Error("Bicing feed unavailable");
     const result = normalizeBicingFeeds(await informationResponse.json(), await statusResponse.json());
     lastBicingResult = result;
     historicalStore.record("bicing", result);
@@ -113,8 +142,7 @@ async function bicingResponse(response) {
 async function airResponse(response) {
   try {
     if (!process.env.AIR_QUALITY_API_URL) throw new Error("Air source not configured");
-    const sourceResponse = await fetch(process.env.AIR_QUALITY_API_URL);
-    if (!sourceResponse.ok) throw new Error("Air feed unavailable");
+    const sourceResponse = await fetchWithLimitedRetries(process.env.AIR_QUALITY_API_URL);
     const result = normalizeAirQualityFeed(await sourceResponse.json());
     lastAirResult = result;
     historicalStore.record("air", result);
@@ -133,8 +161,7 @@ async function airResponse(response) {
 async function trafficResponse(response) {
   try {
     if (!process.env.TRAFFIC_API_URL) throw new Error("Traffic source not configured");
-    const sourceResponse = await fetch(process.env.TRAFFIC_API_URL);
-    if (!sourceResponse.ok) throw new Error("Traffic feed unavailable");
+    const sourceResponse = await fetchWithLimitedRetries(process.env.TRAFFIC_API_URL);
     const result = normalizeTrafficFeed(await sourceResponse.json());
     if (result.status !== "unavailable") lastTrafficResult = result;
     if (result.status !== "unavailable") historicalStore.record("traffic", result);
@@ -152,8 +179,7 @@ async function trafficResponse(response) {
 async function worksResponse(response) {
   try {
     if (!process.env.WORKS_API_URL) throw new Error("Works source not configured");
-    const sourceResponse = await fetch(process.env.WORKS_API_URL);
-    if (!sourceResponse.ok) throw new Error("Works feed unavailable");
+    const sourceResponse = await fetchWithLimitedRetries(process.env.WORKS_API_URL);
     const result = normalizeWorksFeed(await sourceResponse.json(), Date.now(), worksTracker);
     if (result.status !== "unavailable") lastWorksResult = result;
     if (result.status !== "unavailable") historicalStore.record("works", result);

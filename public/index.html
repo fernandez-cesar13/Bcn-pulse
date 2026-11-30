@@ -3,83 +3,55 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Consulta pública y verificable de Barcelona por barrio.">
-  <title>BCN Pulse · Barcelona por barrios</title>
+  <meta name="description" content="Consulta pública y verificable de Barcelona por barrio." data-i18n-attr="content:app.description">
+  <title data-i18n="app.title">BCN Pulse · Barcelona por barrios</title>
   <link rel="stylesheet" href="/public/styles.css">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="/" aria-label="BCN Pulse, inicio"><span class="brand-mark">BCN</span><span>pulse</span></a>
-    <p class="public-badge">Consulta pública · sin registro</p>
+    <div class="topbar-tools">
+      <label class="language-picker" for="language"><span data-i18n="language.label">Idioma</span>
+        <select id="language" aria-label="Idioma"><option value="ca" data-i18n="language.ca">Català</option><option value="es" data-i18n="language.es">Castellano</option></select>
+      </label>
+      <p class="public-badge" data-i18n="public.badge">Consulta pública · sin registro</p>
+    </div>
   </header>
   <main>
     <section class="hero">
-      <div>
-        <p class="eyebrow">Barcelona, a escala humana</p>
-        <h1>Explora tu <em>barrio</em></h1>
-        <p class="intro">Datos oficiales, claros y verificables. Empieza seleccionando uno de los 73 barrios de Barcelona.</p>
-      </div>
-      <div class="location-card">
-        <button id="locate" class="button button-dark">Usar mi ubicación</button>
-        <p id="location-note">Solo pediremos permiso al pulsar. No guardamos tu ubicación.</p>
-      </div>
+      <div><p class="eyebrow" data-i18n="hero.eyebrow">Barcelona, a escala humana</p><h1 data-i18n="hero.title">Explora tu barrio</h1><p class="intro" data-i18n="hero.intro">Datos oficiales, claros y verificables. Empieza seleccionando uno de los 73 barrios de Barcelona.</p></div>
+      <div class="location-card"><button id="locate" class="button button-dark" data-i18n="location.use">Usar mi ubicación</button><p id="location-note" data-i18n="location.note">Solo pediremos permiso al pulsar. No guardamos tu ubicación.</p></div>
     </section>
     <section class="workspace" aria-label="Mapa y selección de barrio">
       <div class="map-panel">
-        <div class="map-header"><div><span class="eyebrow">Mapa de Barcelona</span><strong id="map-label">Selecciona un barrio</strong></div><span class="map-pin" aria-hidden="true">✦</span></div>
-         <div class="map" role="img" aria-label="Mapa de Barcelona con los límites oficiales de sus barrios"><svg id="barrio-map" viewBox="0 0 100 100" aria-hidden="true"></svg><svg id="traffic-segments" viewBox="0 0 100 100" aria-label="Tramos de tráfico publicados"></svg><div id="bicing-markers" class="bicing-markers" aria-live="polite"></div><div id="air-markers" class="air-markers" aria-live="polite"></div><div id="works-markers" class="works-markers" aria-live="polite"></div><span class="city-label">BARCELONA</span></div>
-        <p class="map-footnote">Vista centrada en Barcelona · Las geometrías de barrios están versionadas.</p>
+        <div class="map-header"><div><span class="eyebrow" data-i18n="map.eyebrow">Mapa de Barcelona</span><strong id="map-label" data-i18n="map.select">Selecciona un barrio</strong></div><span class="map-pin" aria-hidden="true">✦</span></div>
+        <div class="map" role="img" aria-label="Mapa de Barcelona con los límites oficiales de sus barrios" data-i18n-attr="aria-label:map.alt"><svg id="barrio-map" viewBox="0 0 100 100" aria-hidden="true"></svg><svg id="traffic-segments" viewBox="0 0 100 100" aria-label="Tramos de tráfico publicados"></svg><div id="bicing-markers" class="bicing-markers" aria-live="polite"></div><div id="air-markers" class="air-markers" aria-live="polite"></div><div id="works-markers" class="works-markers" aria-live="polite"></div><span class="city-label">BARCELONA</span></div>
+        <p class="map-footnote" data-i18n="map.footnote">Vista centrada en Barcelona · Las geometrías de barrios están versionadas.</p>
       </div>
       <aside class="selector-panel">
-        <div class="section-heading"><div><span class="eyebrow">Tu consulta</span><h2>Elige un barrio</h2></div><span class="count">73</span></div>
-        <label for="barrio">Barrio</label>
-        <select id="barrio"><option value="">Selecciona un barrio...</option></select>
-        <p id="remembered" class="hint"></p>
-        <div class="layer-note"><span class="status-dot"></span><div><strong>Capas de datos</strong><p>Activa cada capa de forma independiente.</p></div></div>
-         <label class="layer-toggle"><input id="bicing-toggle" type="checkbox"> <span><strong>Capa Bicing</strong><small>Bicicletas y anclajes por estación</small></span></label>
-          <label class="layer-toggle"><input id="air-toggle" type="checkbox"> <span><strong>Capa calidad del aire</strong><small>Estaciones oficiales e índice publicado</small></span></label>
-           <label class="layer-toggle"><input id="traffic-toggle" type="checkbox"> <span><strong>Capa de tráfico</strong><small>Estado categórico por Tramo publicado</small></span></label>
-           <label class="layer-toggle"><input id="works-toggle" type="checkbox"> <span><strong>Capa de obras actuales</strong><small>Obras publicadas por la fuente oficial</small></span></label>
-          <div id="bicing-details" class="bicing-details" hidden></div>
-          <div id="air-details" class="air-details" hidden></div>
-           <div id="traffic-details" class="traffic-details" hidden></div>
-           <div id="works-details" class="works-details" hidden></div>
+        <div class="section-heading"><div><span class="eyebrow" data-i18n="query.eyebrow">Tu consulta</span><h2 data-i18n="query.title">Elige un barrio</h2></div><span class="count">73</span></div>
+        <label for="barrio" data-i18n="query.label">Barrio</label><select id="barrio"><option value="" data-i18n="query.placeholder">Selecciona un barrio...</option></select>
+        <p id="remembered" class="hint" aria-live="polite"></p>
+        <div class="layer-note"><span class="status-dot" aria-hidden="true"></span><div><strong data-i18n="layers.title">Capas de datos</strong><p data-i18n="layers.note">Activa cada capa de forma independiente.</p></div></div>
+        <label class="layer-toggle"><input id="bicing-toggle" type="checkbox"><span><strong data-i18n="layer.bicing">Capa Bicing</strong><small data-i18n="layer.bicing.detail">Bicicletas y anclajes por estación</small></span></label>
+        <label class="layer-toggle"><input id="air-toggle" type="checkbox"><span><strong data-i18n="layer.air">Capa calidad del aire</strong><small data-i18n="layer.air.detail">Estaciones oficiales e índice publicado</small></span></label>
+        <label class="layer-toggle"><input id="traffic-toggle" type="checkbox"><span><strong data-i18n="layer.traffic">Capa de tráfico</strong><small data-i18n="layer.traffic.detail">Estado categórico por Tramo publicado</small></span></label>
+        <label class="layer-toggle"><input id="works-toggle" type="checkbox"><span><strong data-i18n="layer.works">Capa de obras actuales</strong><small data-i18n="layer.works.detail">Obras publicadas por la fuente oficial</small></span></label>
+        <div id="bicing-details" class="bicing-details" hidden></div><div id="air-details" class="air-details" hidden></div><div id="traffic-details" class="traffic-details" hidden></div><div id="works-details" class="works-details" hidden></div>
       </aside>
     </section>
     <section class="alerts-panel" aria-labelledby="alerts-title">
-      <div class="summary-heading"><div><span class="eyebrow">Alertas por correo</span><h2 id="alerts-title">Recibe avisos de tu Barrio</h2></div></div>
-      <p>Solo pediremos tu correo. Tendrás que confirmarlo antes de activar la Alerta.</p>
-      <form id="alert-form">
-        <label for="alert-email">Correo electrónico</label>
-        <input id="alert-email" name="email" type="email" autocomplete="email" required>
-        <label for="alert-condition">Condición</label>
-        <select id="alert-condition" name="condition">
-          <option value="air-bad">Calidad del aire mala</option>
-          <option value="works-new">Obra nueva</option>
-        </select>
-        <button class="button button-dark" type="submit">Crear Alerta</button>
-      </form>
+      <div class="summary-heading"><div><span class="eyebrow" data-i18n="alerts.eyebrow">Alertas por correo</span><h2 id="alerts-title" data-i18n="alerts.title">Recibe avisos de tu Barrio</h2></div></div>
+      <p data-i18n="alerts.intro">Solo pediremos tu correo. Tendrás que confirmarlo antes de activar la Alerta.</p>
+      <form id="alert-form"><label for="alert-email" data-i18n="alerts.email">Correo electrónico</label><input id="alert-email" name="email" type="email" autocomplete="email" required><label for="alert-condition" data-i18n="alerts.condition">Condición</label><select id="alert-condition" name="condition"><option value="air-bad" data-i18n="condition.air">Calidad del aire mala</option><option value="works-new" data-i18n="condition.works">Obra nueva</option></select><button class="button button-dark" type="submit" data-i18n="alerts.create">Crear Alerta</button></form>
       <p id="alert-note" class="hint" aria-live="polite"></p>
     </section>
-    <section id="summary" class="summary" hidden>
-      <div class="summary-heading"><div><span class="eyebrow">Resumen de barrio</span><h2 id="selected-name"></h2><p id="selected-district"></p></div><span id="geometry-version" class="version"></span></div>
-      <div class="data-grid" id="data-grid"></div>
-      <div class="export-panel" aria-labelledby="export-title">
-        <div><span class="eyebrow">Exportación</span><h3 id="export-title">Descarga esta consulta</h3><p>Solo incluye el Barrio, la Capa y el periodo elegidos. No contiene datos personales.</p></div>
-        <label for="export-layer">Capa<select id="export-layer"><option value="bicing">Bicing</option><option value="air">Calidad del aire</option><option value="traffic">Tráfico</option><option value="works">Obras</option></select></label>
-        <label for="export-element">Elemento<select id="export-element"><option value="">Todos</option></select></label>
-        <label for="export-from">Desde<input id="export-from" type="date"></label>
-        <label for="export-to">Hasta<input id="export-to" type="date"></label>
-        <div class="export-actions"><button id="export-csv" class="button button-dark" type="button">Descargar CSV UTF-8</button><button id="export-image" class="button button-light" type="button">Descargar imagen</button></div>
-        <p id="export-note" class="hint" aria-live="polite"></p>
-      </div>
+    <section id="summary" class="summary" hidden><div class="summary-heading"><div><span class="eyebrow">Resumen de barrio</span><h2 id="selected-name"></h2><p id="selected-district"></p></div><span id="geometry-version" class="version"></span></div><div class="data-grid" id="data-grid"></div>
+      <div class="export-panel" aria-labelledby="export-title"><div><span class="eyebrow" data-i18n="export.eyebrow">Exportación</span><h3 id="export-title" data-i18n="export.title">Descarga esta consulta</h3><p data-i18n="export.intro">Solo incluye el Barrio, la Capa y el periodo elegidos. No contiene datos personales.</p></div><label for="export-layer">Capa<select id="export-layer"><option value="bicing">Bicing</option><option value="air">Calidad del aire</option><option value="traffic">Tráfico</option><option value="works">Obras</option></select></label><label for="export-element">Elemento<select id="export-element"><option value="">Todos</option></select></label><label for="export-from">Desde<input id="export-from" type="date"></label><label for="export-to">Hasta<input id="export-to" type="date"></label><div class="export-actions"><button id="export-csv" class="button button-dark" type="button" data-i18n="export.downloadCsv">Descargar CSV UTF-8</button><button id="export-image" class="button button-light" type="button" data-i18n="export.downloadImage">Descargar imagen</button></div><p id="export-note" class="hint" aria-live="polite"></p></div>
     </section>
-    <section id="history" class="history" hidden aria-labelledby="history-title">
-      <div class="summary-heading"><div><span class="eyebrow">Histórico por Barrio</span><h2 id="history-title"></h2><p id="history-note">Sin interpolaciones: los huecos de datos se mantienen visibles.</p></div></div>
-      <div id="history-grid" class="history-grid"></div>
-    </section>
+    <section id="history" class="history" hidden aria-labelledby="history-title"><div class="summary-heading"><div><span class="eyebrow" data-i18n="history.eyebrow">Histórico por Barrio</span><h2 id="history-title"></h2><p id="history-note" data-i18n="history.note">Sin interpolaciones: los huecos de datos se mantienen visibles.</p></div></div><div id="history-grid" class="history-grid"></div></section>
   </main>
-  <footer><span>BCN Pulse</span><span>Datos oficiales · Sin interpolaciones</span></footer>
+  <footer><span>BCN Pulse</span><span data-i18n="footer">Datos oficiales · Sin interpolaciones</span><a href="/public/metodologia.html">Metodología</a></footer>
   <script type="module" src="/public/app.js"></script>
 </body>
 </html>
