@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { barrios } from "../src/fixtures/barrios.js";
-import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createAirQualityLayerResult, createBicingLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, createTrafficLayerResult, normalizeTrafficFeed, filterTrafficObservationsByBarrio, TRAFFIC_STATES, normalizeWorksFeed, createWorksTracker, WORKS_IMPACTS, WORKS_STALE_AFTER_MS, createNeighborhoodSummary } from "../src/domain.js";
+import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createAirQualityLayerResult, createBicingLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, createTrafficLayerResult, normalizeTrafficFeed, filterTrafficObservationsByBarrio, TRAFFIC_STATES, normalizeWorksFeed, createWorksTracker, WORKS_IMPACTS, WORKS_STALE_AFTER_MS, createNeighborhoodSummary, createHistoricalStore, queryHistorical, buildNeighborhoodHistory } from "../src/domain.js";
 
 test("expone exactamente los 73 barrios con geometría oficial versionada", () => {
   assert.equal(barrios.length, 73);
@@ -285,4 +285,68 @@ test("el resumen diferencia datos no disponibles de una capa disponible sin elem
   assert.equal(summary.traffic.state, "empty");
   assert.equal(summary.works.state, "stale");
   assert.equal(summary.works.items[0].officialId, "obra");
+});
+
+test("el histórico combina publicado y capturado sin duplicar la misma observación", () => {
+  const history = createHistoricalStore();
+  history.record("bicing", {
+    source: "fuente oficial",
+    publishedAt: "2026-01-02T10:00:00Z",
+    observations: [{ stationId: "s-1", name: "Estación 1", mechanicalBikes: 4, electricBikes: 2, docksAvailable: 8, observedAt: "2026-01-02T10:00:00Z" }],
+    history: [{ stationId: "s-1", name: "Estación 1", mechanicalBikes: 5, electricBikes: 1, docksAvailable: 7, observedAt: "2026-01-02T09:00:00Z" }]
+  }, { capturedAt: "2026-01-02T10:01:00Z" });
+
+  const result = queryHistorical(history, { layer: "bicing", barrioId: barrios[0].id });
+
+  assert.deepEqual(result.observations.map(({ observedAt, origin }) => ({ observedAt, origin })), [
+    { observedAt: "2026-01-02T09:00:00Z", origin: "published" },
+    { observedAt: "2026-01-02T10:00:00Z", origin: "captured" }
+  ]);
+});
+
+test("las normalizaciones conservan el histórico publicado de la fuente", () => {
+  const result = normalizeTrafficFeed({
+    publishedAt: "2026-01-02T10:00:00Z",
+    history: [{ id: "tramo-1", estado: "denso", observed_at: "2026-01-02T09:00:00Z" }],
+    data: [{ id: "tramo-1", estado: "fluido", observed_at: "2026-01-02T10:00:00Z" }]
+  }, Date.parse("2026-01-02T10:00:00Z"));
+
+  const history = createHistoricalStore();
+  history.record("traffic", result, { capturedAt: "2026-01-02T10:01:00Z" });
+  const queried = queryHistorical(history, { layer: "traffic", barrioId: barrios[0].id });
+
+  assert.deepEqual(queried.observations.map(({ tramoId, state, origin }) => ({ tramoId, state, origin })), [
+    { tramoId: "tramo-1", state: "denso", origin: "published" },
+    { tramoId: "tramo-1", state: "fluido", origin: "captured" }
+  ]);
+});
+
+test("el histórico por Barrio identifica estaciones, tramos y obras y conserva huecos", () => {
+  const barrio = { id: "b-1", name: "Barrio", geometry: { type: "Polygon", coordinates: [[[2, 41], [2.2, 41], [2.2, 41.2], [2, 41.2], [2, 41]]] } };
+  const history = buildNeighborhoodHistory({
+    barrio,
+    layer: "traffic",
+    result: {
+      source: "fuente tráfico",
+      observations: [
+        { tramoId: "t-1", name: "Tramo 1", state: "fluido", observedAt: "2026-01-02T10:00:00Z", geometry: { type: "LineString", coordinates: [[2.1, 41.1], [2.11, 41.11]] } },
+        { tramoId: "t-1", name: "Tramo 1", state: "congestionado", observedAt: "2026-01-02T12:00:00Z", geometry: { type: "LineString", coordinates: [[2.1, 41.1], [2.11, 41.11]] } }
+      ]
+    }
+  });
+
+  assert.deepEqual(history.series.map(({ identity, points }) => ({
+    identity,
+    points: points.map(({ observedAt, value }) => ({ observedAt, value }))
+  })), [{
+    identity: "t-1",
+    points: [
+      { observedAt: "2026-01-02T10:00:00Z", value: "fluido" },
+      { observedAt: "2026-01-02T12:00:00Z", value: "congestionado" }
+    ]
+  }]);
+  assert.equal(history.gaps.length, 1);
+  assert.equal(history.gaps[0].from, "2026-01-02T10:00:00Z");
+  assert.equal(history.gaps[0].to, "2026-01-02T12:00:00Z");
+  assert.equal(history.provenance.source, "fuente tráfico");
 });

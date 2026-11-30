@@ -17,6 +17,7 @@ export const TRAFFIC_STATES = Object.freeze(["fluido", "denso", "congestionado",
 export const WORKS_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 export const WORKS_CANONICAL_SOURCE = "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres";
 export const WORKS_IMPACTS = Object.freeze(["calzada", "acera", "ambas"]);
+export const HISTORY_LAYERS = Object.freeze(["bicing", "air", "traffic", "works"]);
 
 export function createSelectionStore(storage = globalThis.localStorage, key = "bcn-pulse:barrio") {
   return {
@@ -50,6 +51,172 @@ export function createPublicDataSeam(fixtures = {}) {
       ingested.set(layer, payload);
       return { layer, ...payload };
     }
+  };
+}
+
+/*
+ * Historical observations are deliberately append-only for the lifetime of
+ * the process. A publisher's history is kept alongside BCN Pulse captures;
+ * the origin on each point makes the distinction visible to consumers.
+ */
+export function createHistoricalStore() {
+  const entries = new Map(HISTORY_LAYERS.map((layer) => [layer, []]));
+  return {
+    record(layer, result, { capturedAt = new Date().toISOString() } = {}) {
+      if (!HISTORY_LAYERS.includes(layer)) throw new Error("Unknown layer");
+      if (!result || !Array.isArray(result.observations)) return [];
+      const source = result.source ?? null;
+      const publishedAt = result.publishedAt ?? null;
+      const published = [
+        ...(Array.isArray(result.history) ? result.history : []),
+        ...(Array.isArray(result.historicalObservations) ? result.historicalObservations : [])
+      ].map((observation) => ({ observation: normalizeHistoricalObservation(layer, observation), origin: "published", source, publishedAt }));
+      const captured = result.observations.map((observation) => ({
+        observation: normalizeHistoricalObservation(layer, observation),
+        origin: "captured",
+        source,
+        publishedAt,
+        capturedAt
+      }));
+      entries.get(layer).push(...published, ...captured);
+      return [...published, ...captured];
+    },
+    entries(layer) {
+      if (!HISTORY_LAYERS.includes(layer)) throw new Error("Unknown layer");
+      return entries.get(layer).slice();
+    }
+  };
+}
+
+function historyIdentity(layer, observation) {
+  if (layer === "bicing") return observation.stationId ?? observation.station_id ?? observation.id ?? observation.name;
+  if (layer === "air") return observation.stationId ?? observation.station_id ?? observation.id ?? observation.name;
+  if (layer === "traffic") return observation.tramoId ?? observation.tramo_id ?? observation.segmentId ?? observation.segment_id ?? observation.name;
+  return observation.officialId ?? observation.official_id ?? observation.obraId ?? observation.obra_id ?? observation.id ?? observation.location ?? observation.description;
+}
+
+function normalizeHistoricalObservation(layer, observation) {
+  if (layer === "bicing") return {
+    ...observation,
+    stationId: observation.stationId ?? observation.station_id ?? observation.id,
+    mechanicalBikes: observation.mechanicalBikes ?? observation.num_bikes_available_types?.mechanical ?? observation.mechanical ?? null,
+    electricBikes: observation.electricBikes ?? observation.num_bikes_available_types?.ebike ?? observation.electric ?? null,
+    docksAvailable: observation.docksAvailable ?? observation.num_docks_available ?? observation.docks ?? null,
+    observedAt: observation.observedAt ?? observation.observed_at ?? observation.timestamp ?? null
+  };
+  if (layer === "air") return {
+    ...observation,
+    stationId: observation.stationId ?? observation.station_id ?? observation.id,
+    observedAt: observation.observedAt ?? observation.observed_at ?? observation.timestamp ?? null
+  };
+  if (layer === "traffic") return {
+    ...observation,
+    tramoId: observation.tramoId ?? observation.tramo_id ?? observation.segmentId ?? observation.segment_id ?? observation.id,
+    state: observation.state ?? observation.status ?? observation.estado ?? null,
+    observedAt: observation.observedAt ?? observation.observed_at ?? observation.timestamp ?? null
+  };
+  return {
+    ...observation,
+    officialId: observation.officialId ?? observation.official_id ?? observation.obraId ?? observation.obra_id ?? observation.id,
+    observedAt: observation.observedAt ?? observation.observed_at ?? observation.timestamp ?? null
+  };
+}
+
+function observationTime(entry) {
+  return entry.observation.observedAt
+    ?? entry.observation.publishedAt
+    ?? entry.publishedAt
+    ?? null;
+}
+
+function historicalValue(layer, observation) {
+  if (layer === "traffic") return observation.state ?? null;
+  if (layer === "works") return observation.status ?? observation.change ?? observation.description ?? null;
+  if (layer === "air") return observation.index ?? observation.category ?? null;
+  return {
+    mechanicalBikes: observation.mechanicalBikes ?? null,
+    electricBikes: observation.electricBikes ?? null,
+    docksAvailable: observation.docksAvailable ?? null
+  };
+}
+
+function sameObservation(layer, first, second) {
+  return historyIdentity(layer, first.observation) === historyIdentity(layer, second.observation)
+    && observationTime(first) === observationTime(second);
+}
+
+export function queryHistorical(store, { layer, barrioId = null, barrio = null } = {}) {
+  if (!HISTORY_LAYERS.includes(layer)) throw new Error("Unknown layer");
+  if (barrioId && !barrios.some((item) => item.id === barrioId)) throw new Error("Unknown barrio");
+  const all = store.entries(layer);
+  const unique = [];
+  for (const entry of all) {
+    if (unique.some((candidate) => sameObservation(layer, candidate, entry))) {
+      const duplicate = unique.find((candidate) => sameObservation(layer, candidate, entry));
+      if (duplicate.origin === "captured" && entry.origin === "published") unique[unique.indexOf(duplicate)] = entry;
+      continue;
+    }
+    unique.push(entry);
+  }
+  const result = {
+    status: unique.length ? DATA_STATUS.AVAILABLE : DATA_STATUS.UNAVAILABLE,
+    observations: unique.map(({ observation, origin, source, publishedAt, capturedAt }) => ({
+      ...observation, origin, source, publishedAt: observation.publishedAt ?? publishedAt, capturedAt
+    })),
+    publishedAt: unique.map((entry) => entry.publishedAt).filter(Boolean).sort().at(-1) ?? null,
+    source: unique.find((entry) => entry.source)?.source ?? null
+  };
+  if (!barrio) return result;
+  const filtered = layer === "bicing" ? filterBicingObservationsByBarrio(result, barrio)
+    : layer === "air" ? filterAirObservationsByBarrio(result, barrio)
+      : layer === "traffic" ? filterTrafficObservationsByBarrio(result, barrio)
+        : filterWorksObservationsByBarrio(result, barrio);
+  return filtered;
+}
+
+export function buildNeighborhoodHistory({ barrio, layer, result, store = null } = {}) {
+  const sourceResult = store
+    ? queryHistorical(store, { layer, barrioId: barrio?.id, barrio })
+    : result ?? { status: DATA_STATUS.UNAVAILABLE, observations: [], source: null, publishedAt: null };
+  const filtered = store ? sourceResult : (layer === "bicing" ? filterBicingObservationsByBarrio(sourceResult, barrio)
+    : layer === "air" ? filterAirObservationsByBarrio(sourceResult, barrio)
+      : layer === "traffic" ? filterTrafficObservationsByBarrio(sourceResult, barrio)
+        : filterWorksObservationsByBarrio(sourceResult, barrio));
+  const grouped = new Map();
+  for (const observation of filtered.observations ?? []) {
+    const identity = historyIdentity(layer, observation);
+    if (!identity) continue;
+    const point = {
+      observedAt: observationTime({ observation, publishedAt: filtered.publishedAt }),
+      capturedAt: observation.capturedAt ?? null,
+      value: historicalValue(layer, observation),
+      origin: observation.origin ?? "published",
+      publishedAt: observation.publishedAt ?? filtered.publishedAt
+    };
+    const series = grouped.get(identity) ?? { identity, label: observation.name ?? observation.location ?? identity, points: [] };
+    if (!series.points.some((candidate) => candidate.observedAt === point.observedAt)) series.points.push(point);
+    grouped.set(identity, series);
+  }
+  const series = [...grouped.values()].map((item) => ({
+    ...item,
+    points: item.points.filter((point) => point.observedAt || point.capturedAt).sort((a, b) => Date.parse(a.observedAt ?? a.capturedAt) - Date.parse(b.observedAt ?? b.capturedAt))
+  }));
+  const gaps = series.flatMap(({ identity, points }) => points.slice(1).flatMap((point, index) => {
+    const previous = points[index];
+    const pointTime = point.observedAt ?? point.capturedAt;
+    const previousTime = previous.observedAt ?? previous.capturedAt;
+    return Date.parse(pointTime) - Date.parse(previousTime) > 60 * 60 * 1000
+      ? [{ identity, from: previousTime, to: pointTime }]
+      : [];
+  }));
+  return {
+    barrio: { id: barrio?.id ?? null, name: barrio?.name ?? null },
+    layer,
+    status: filtered.status ?? DATA_STATUS.UNAVAILABLE,
+    series,
+    gaps,
+    hasHistory: series.length > 0,
+    provenance: { source: filtered.source ?? null, publishedAt: filtered.publishedAt ?? null }
   };
 }
 
@@ -139,6 +306,7 @@ export function normalizeAirQualityFeed(feed, now = Date.now()) {
   const publishedAt = feed?.publishedAt ?? feed?.published_at ?? feed?.updatedAt ?? null;
   return createAirQualityLayerResult({
     observations,
+    history: feed?.history ?? feed?.historicalObservations ?? [],
     publishedAt,
     source: feed?.source ?? AIR_CANONICAL_SOURCE
   }, now);
@@ -165,6 +333,7 @@ export function normalizeBicingFeeds(stationInformation, stationStatus, now = Da
   const updated = stationStatus?.last_updated ? new Date(Number(stationStatus.last_updated) * 1000).toISOString() : null;
   return createBicingLayerResult({
     observations,
+    history: stationStatus?.history ?? stationStatus?.historicalObservations ?? [],
     publishedAt: updated,
     source: BICING_CANONICAL_SOURCE
   }, now);
@@ -278,6 +447,7 @@ export function normalizeTrafficFeed(feed, now = Date.now()) {
   });
   return createTrafficLayerResult({
     observations,
+    history: feed?.history ?? feed?.historicalObservations ?? [],
     publishedAt: feed?.publishedAt ?? feed?.published_at ?? feed?.updatedAt ?? null,
     source: feed?.source ?? TRAFFIC_CANONICAL_SOURCE
   }, now);
@@ -383,6 +553,7 @@ export function normalizeWorksFeed(feed, now = Date.now(), tracker = createWorks
   });
   return createWorksLayerResult({
     observations: tracker.mark(observations),
+    history: feed?.history ?? feed?.historicalObservations ?? [],
     publishedAt: feed?.publishedAt ?? feed?.published_at ?? feed?.updatedAt ?? null,
     source: feed?.source ?? WORKS_CANONICAL_SOURCE
   }, now);

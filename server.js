@@ -2,7 +2,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AIR_CANONICAL_SOURCE, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, WORKS_CANONICAL_SOURCE, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed, normalizeWorksFeed, createWorksTracker, createWorksLayerResult } from "./src/domain.js";
+import { AIR_CANONICAL_SOURCE, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, WORKS_CANONICAL_SOURCE, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed, normalizeWorksFeed, createWorksTracker, createWorksLayerResult, createHistoricalStore, queryHistorical } from "./src/domain.js";
+import { barrios } from "./src/fixtures/barrios.js";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
@@ -15,6 +16,7 @@ let lastAirResult = null;
 let lastTrafficResult = null;
 let lastWorksResult = null;
 const worksTracker = createWorksTracker();
+const historicalStore = createHistoricalStore();
 
 async function bicingResponse(response) {
   try {
@@ -25,6 +27,7 @@ async function bicingResponse(response) {
     if (!informationResponse.ok || !statusResponse.ok) throw new Error("Bicing feed unavailable");
     const result = normalizeBicingFeeds(await informationResponse.json(), await statusResponse.json());
     lastBicingResult = result;
+    historicalStore.record("bicing", result);
     response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify(result));
   } catch {
@@ -43,6 +46,7 @@ async function airResponse(response) {
     if (!sourceResponse.ok) throw new Error("Air feed unavailable");
     const result = normalizeAirQualityFeed(await sourceResponse.json());
     lastAirResult = result;
+    historicalStore.record("air", result);
     response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify(result));
   } catch {
@@ -61,6 +65,7 @@ async function trafficResponse(response) {
     if (!sourceResponse.ok) throw new Error("Traffic feed unavailable");
     const result = normalizeTrafficFeed(await sourceResponse.json());
     if (result.status !== "unavailable") lastTrafficResult = result;
+    if (result.status !== "unavailable") historicalStore.record("traffic", result);
     response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify(result));
   } catch {
@@ -79,6 +84,7 @@ async function worksResponse(response) {
     if (!sourceResponse.ok) throw new Error("Works feed unavailable");
     const result = normalizeWorksFeed(await sourceResponse.json(), Date.now(), worksTracker);
     if (result.status !== "unavailable") lastWorksResult = result;
+    if (result.status !== "unavailable") historicalStore.record("works", result);
     response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify(result));
   } catch {
@@ -90,12 +96,29 @@ async function worksResponse(response) {
   }
 }
 
+async function historyResponse(request, response) {
+  const url = new URL(request.url, "http://localhost");
+  try {
+    const result = queryHistorical(historicalStore, {
+      layer: url.searchParams.get("layer"),
+      barrioId: url.searchParams.get("barrio"),
+      barrio: barrios.find((item) => item.id === url.searchParams.get("barrio"))
+    });
+    response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+    response.end(JSON.stringify(result));
+  } catch {
+    response.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+    response.end(JSON.stringify({ error: "Consulta histórica no válida" }));
+  }
+}
+
 createServer(async (request, response) => {
   const pathname = new URL(request.url, "http://localhost").pathname;
   if (pathname === "/api/bicing") return bicingResponse(response);
   if (pathname === "/api/air") return airResponse(response);
   if (pathname === "/api/traffic") return trafficResponse(response);
   if (pathname === "/api/works") return worksResponse(response);
+  if (pathname === "/api/history") return historyResponse(request, response);
   const requested = pathname === "/" ? "/public/index.html" : pathname;
   const file = normalize(join(root, requested));
   if (!file.startsWith(root)) return response.writeHead(403).end();

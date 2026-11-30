@@ -1,5 +1,5 @@
 import { barrios } from "../src/fixtures/barrios.js";
-import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
+import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
 
 const store = createSelectionStore();
 const select = document.querySelector("#barrio");
@@ -67,8 +67,9 @@ function render(id, isRemembered = false) {
        if (layer === "works") renderWorks(displayResult);
        renderSummaryCards(barrio);
      });
-    return card;
-  }));
+     return card;
+   }));
+  refreshHistory(barrio);
 }
 
 function layerStateLabel(layer) {
@@ -122,6 +123,143 @@ function renderSummaryCards(barrio) {
     card.append(icon, content);
     return card;
   }));
+}
+
+const historyNames = { bicing: "Bicing", air: "Calidad del aire", traffic: "Tráfico", works: "Obras" };
+const historyUnits = { bicing: "bicicletas y anclajes", air: "índice publicado", traffic: "estado categórico", works: "cambios publicados" };
+
+function historyValueLabel(layer, value) {
+  if (layer === "bicing") return `mec. ${value.mechanicalBikes ?? "—"} · eléct. ${value.electricBikes ?? "—"} · ancl. ${value.docksAvailable ?? "—"}`;
+  return value ?? "cambio publicado";
+}
+
+function historyChart(history) {
+  if (history.layer === "works") return "";
+  if (history.layer === "traffic") return categoricalHistoryChart(history);
+  const width = 520, height = 140, padding = 18;
+  const metrics = history.layer === "bicing"
+    ? ["mechanicalBikes", "electricBikes", "docksAvailable"]
+    : ["value"];
+  const valueFor = (point, metric) => history.layer === "bicing"
+    ? Number(point.value?.[metric])
+    : Number(point.value);
+  const values = history.series.flatMap((series) => series.points.flatMap((point) => metrics.map((metric) => valueFor(point, metric))));
+  const finite = values.filter(Number.isFinite);
+  if (!finite.length) return `<div class="history-empty">La fuente publica estados categóricos, no una escala numérica.</div>`;
+  const min = Math.min(...finite), max = Math.max(...finite) === min ? min + 1 : Math.max(...finite);
+  const timeFor = (point) => Date.parse(point.observedAt ?? point.capturedAt);
+  const dates = history.series.flatMap((series) => series.points.map(timeFor)).filter(Number.isFinite);
+  const first = Math.min(...dates), last = Math.max(...dates) === first ? first + 1 : Math.max(...dates);
+  const lines = history.series.flatMap((series) => metrics.map((metric) => {
+    const segments = [];
+    let segment = [];
+    series.points.forEach((point, index) => {
+      const value = valueFor(point, metric);
+      const time = timeFor(point);
+      const previousTime = index ? timeFor(series.points[index - 1]) : time;
+      if (!Number.isFinite(value) || !Number.isFinite(time) || time - previousTime > 60 * 60 * 1000) {
+        if (segment.length > 1) segments.push(segment.join(" "));
+        segment = [];
+        return;
+      }
+      segment.push(`${padding + (time - first) / (last - first) * (width - padding * 2)},${height - padding - (value - min) / (max - min) * (height - padding * 2)}`);
+    });
+    if (segment.length > 1) segments.push(segment.join(" "));
+    return segments;
+  }).flat()).filter(Boolean);
+  return `<svg class="history-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Serie histórica"><line x1="${padding}" y1="${height - padding}" x2="${width - padding}" y2="${height - padding}" stroke="#dce2d9"/><g>${lines.map((line) => `<polyline points="${line}"/>`).join("")}</g></svg>`;
+}
+
+function categoricalHistoryChart(history) {
+  const width = 520, height = 140, left = 92, right = 18;
+  const lanes = ["fluido", "denso", "congestionado", "cortado"];
+  const dates = history.series.flatMap((series) => series.points.map((point) => Date.parse(point.observedAt ?? point.capturedAt))).filter(Number.isFinite);
+  if (!dates.length) return `<div class="history-empty">La fuente no publica observaciones fechadas.</div>`;
+  const first = Math.min(...dates), last = Math.max(...dates) === first ? first + 1 : Math.max(...dates);
+  const yFor = (state) => {
+    const lane = lanes.indexOf(state);
+    return lane < 0 ? null : 18 + lane * 31;
+  };
+  const lines = history.series.flatMap((series) => {
+    let segments = [], segment = [];
+    series.points.forEach((point, index) => {
+      const y = yFor(point.value);
+      const time = Date.parse(point.observedAt ?? point.capturedAt);
+      const previousTime = index ? Date.parse(series.points[index - 1].observedAt ?? series.points[index - 1].capturedAt) : time;
+      if (y === null || !Number.isFinite(time) || time - previousTime > 60 * 60 * 1000) {
+        if (segment.length > 1) segments.push(segment.join(" "));
+        segment = [];
+        return;
+      }
+      segment.push(`${left + (time - first) / (last - first) * (width - left - right)},${y}`);
+    });
+    if (segment.length > 1) segments.push(segment.join(" "));
+    return segments;
+  });
+  const labels = lanes.map((lane, index) => `<text x="4" y="${18 + index * 31 + 4}" font-size="9">${lane}</text>`).join("");
+  return `<svg class="history-chart" viewBox="0 0 ${width} ${height}" role="img" aria-label="Histórico categórico por Tramo">${labels}${lanes.map((_, index) => `<line x1="${left}" y1="${18 + index * 31}" x2="${width - right}" y2="${18 + index * 31}" stroke="#dce2d9"/>`).join("")}${lines.map((line) => `<polyline points="${line}"/>`).join("")}</svg>`;
+}
+
+function renderHistory(history, barrio) {
+  const section = document.querySelector("#history");
+  const grid = document.querySelector("#history-grid");
+  section.hidden = false;
+  document.querySelector("#history-title").textContent = barrio.name;
+  grid.replaceChildren(...Object.entries(history).map(([layer, data]) => {
+    const card = document.createElement("article");
+    card.className = `history-card ${layer === "works" ? "history-works" : ""}`;
+    const title = document.createElement("h3");
+    title.textContent = historyNames[layer];
+    const meta = document.createElement("p");
+    meta.textContent = data.hasHistory ? `${data.series.length} serie(s) · ${historyUnits[layer]}` : "Este Barrio no tiene histórico disponible.";
+    card.append(title, meta);
+    if (!data.hasHistory) {
+      const empty = document.createElement("div");
+      empty.className = "history-empty";
+      empty.textContent = "Este Barrio no tiene histórico disponible para esta Capa.";
+      card.append(empty);
+      return card;
+    }
+    if (layer !== "works") {
+      const chart = document.createElement("div");
+      chart.innerHTML = historyChart(data);
+      card.append(chart.firstElementChild);
+    }
+    data.series.forEach((series) => {
+      const item = document.createElement("div");
+      item.className = `history-series ${layer === "works" ? "history-event" : ""}`;
+      const values = series.points.map((point) => `${point.observedAt}: ${historyValueLabel(layer, point.value)} · ${point.origin === "captured" ? "capturado por BCN Pulse" : "histórico publicado"}`).join(" · ");
+      item.innerHTML = `<strong></strong><small></small>`;
+      item.querySelector("strong").textContent = series.label;
+      item.querySelector("small").textContent = values;
+      card.append(item);
+    });
+    if (data.gaps.length) {
+      const gap = document.createElement("p");
+      gap.className = "history-gap";
+      gap.textContent = `${data.gaps.length} hueco(s) de datos conservado(s); no se han interpolado.`;
+      card.append(gap);
+    }
+    const provenance = document.createElement("p");
+    provenance.className = "history-meta";
+    provenance.textContent = `Procedencia: ${data.provenance.source ?? "no publicada"} · Hora publicada: ${data.provenance.publishedAt ?? "no disponible"}`;
+    card.append(provenance);
+    return card;
+  }));
+}
+
+async function refreshHistory(barrio) {
+  const histories = {};
+  for (const layer of Object.keys(historyNames)) {
+    try {
+      const response = await fetch(`/api/history?layer=${layer}&barrio=${encodeURIComponent(barrio.id)}`);
+      const result = await response.json();
+      histories[layer] = buildNeighborhoodHistory({ barrio, layer, result });
+    } catch {
+      histories[layer] = buildNeighborhoodHistory({ barrio, layer, result: resultFor(layer) ?? { observations: [], status: DATA_STATUS.UNAVAILABLE } });
+    }
+  }
+  if (store.read() === barrio.id) renderHistory(histories, barrio);
 }
 
 function published(value) {
