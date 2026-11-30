@@ -3,7 +3,8 @@ import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AIR_CANONICAL_SOURCE, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, WORKS_CANONICAL_SOURCE, DATA_STATUS, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed, normalizeWorksFeed, createWorksTracker, createWorksLayerResult, createHistoricalStore, queryHistorical, filterAirObservationsByBarrio, filterWorksObservationsByBarrio } from "./src/domain.js";
+import { AIR_CANONICAL_SOURCE, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, WORKS_CANONICAL_SOURCE, DATA_STATUS, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed, createWorksTracker, createWorksLayerResult, createHistoricalStore, queryHistorical, filterAirObservationsByBarrio, filterWorksObservationsByBarrio } from "./src/domain.js";
+import { ingestObservedWorks } from "./src/observed-works.js";
 import { barrios } from "./src/fixtures/barrios.js";
 import { ALERT_CONDITIONS, createAlertService } from "./src/alerts.js";
 import { createRetryPolicy } from "./src/operations.js";
@@ -198,10 +199,14 @@ async function worksResponse(response) {
   try {
     if (!process.env.WORKS_API_URL) throw new Error("Works source not configured");
     const sourceResponse = await fetchWithLimitedRetries(process.env.WORKS_API_URL);
-    const result = normalizeWorksFeed(await sourceResponse.json(), Date.now(), worksTracker);
+    const result = await ingestObservedWorks({
+      feed: await sourceResponse.json(),
+      now: Date.now(),
+      tracker: worksTracker,
+      historicalStore,
+      alertService
+    });
     if (result.status !== "unavailable") lastWorksResult = result;
-    if (result.status !== "unavailable") historicalStore.record("works", result);
-    await notifyAlerts(ALERT_CONDITIONS.WORKS_NEW, result);
     response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
     response.end(JSON.stringify(result));
   } catch {

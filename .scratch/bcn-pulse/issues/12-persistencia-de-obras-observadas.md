@@ -14,4 +14,4 @@
 
 ## Answer
 
-Los identificadores oficiales observados, incluidos los del histórico publicado, se guardan en el mismo SQLite que las alertas y el histórico. Tras reiniciar, una obra con el mismo identificador no es Obra nueva; un identificador nunca visto sí lo es. El histórico publicado y el capturado conservan identificador, fuente canónica y hora publicada de la obra cuando la fuente la proporciona. No se inventa una hora publicada ni un campo de limitaciones que la fuente no haya dado.
+Los identificadores oficiales observados, incluidos los del histórico publicado, se guardan en el mismo SQLite que las alertas y el histórico. La ingesta que usa el servidor, al reiniciarse, no marca como Obra nueva una obra ya vista ni envía otra alerta; un identificador nuevo sí. El histórico publicado y el capturado conservan identificador, fuente canónica, hora publicada de la observación cuando existe, y limitaciones: las que publica la fuente y las ausencias explícitas (hora o fechas no publicadas). La hora del feed no se copia a una observación que no trae la suya.

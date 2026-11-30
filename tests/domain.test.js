@@ -207,7 +207,8 @@ test("normaliza obras sin adivinar campos ausentes y conserva procedencia", () =
     longitude: null,
     observedAt: null,
     publishedAt: null,
-    isNew: true
+    isNew: true,
+    limitations: ["hora publicada no disponible", "fecha de fin no publicada"]
   });
   assert.equal(result.source, "fuente oficial de obras");
   assert.deepEqual(WORKS_IMPACTS, ["calzada", "acera", "ambas"]);

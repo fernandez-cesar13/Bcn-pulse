@@ -338,7 +338,7 @@ function renderHistory(history, barrio) {
     data.series.forEach((series) => {
       const item = document.createElement("div");
       item.className = `history-series ${layer === "works" ? "history-event" : ""}`;
-      const values = series.points.map((point) => `Hora publicada: ${point.publishedAt ?? "sin hora publicada"} · ${historyValueLabel(layer, point.value)} · ${point.origin === "captured" ? `capturado por BCN Pulse (${point.capturedAt ?? "hora interna no disponible"})` : "histórico publicado"}`).join(" · ");
+      const values = series.points.map((point) => `Hora publicada: ${point.publishedAt ?? "sin hora publicada"} · ${historyValueLabel(layer, point.value)} · ${point.origin === "captured" ? `capturado por BCN Pulse (${point.capturedAt ?? "hora interna no disponible"})` : "histórico publicado"}${point.limitations?.length ? ` · Limitaciones: ${point.limitations.join("; ")}` : ""}`).join(" · ");
       item.innerHTML = `<strong></strong><small></small>`;
       item.querySelector("strong").textContent = series.label;
       item.querySelector("small").textContent = values;
@@ -352,7 +352,8 @@ function renderHistory(history, barrio) {
     }
     const provenance = document.createElement("p");
     provenance.className = "history-meta";
-    provenance.textContent = `Procedencia: ${data.provenance.source ?? "no publicada"} · Hora publicada: ${data.provenance.publishedAt ?? "no disponible"}`;
+    const limitations = data.provenance.limitations?.length ? ` · Limitaciones: ${data.provenance.limitations.join("; ")}` : "";
+    provenance.textContent = `Procedencia: ${data.provenance.source ?? "no publicada"} · Hora publicada: ${data.provenance.publishedAt ?? "no disponible"}${limitations}`;
     card.append(provenance);
     return card;
   }));

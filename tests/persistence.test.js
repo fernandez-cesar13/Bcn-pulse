@@ -5,8 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSQLiteStateStore } from "../src/storage.js";
 import { createAlertService, ALERT_CONDITIONS } from "../src/alerts.js";
-import { createHistoricalStore, createWorksTracker, normalizeWorksFeed, queryHistorical, DATA_STATUS } from "../src/domain.js";
+import { createHistoricalStore, createWorksTracker, normalizeWorksFeed, queryHistorical, buildNeighborhoodHistory, buildLayerCsv, DATA_STATUS } from "../src/domain.js";
 import { barrios } from "../src/fixtures/barrios.js";
+import { ingestObservedWorks } from "../src/observed-works.js";
 
 async function databasePath() {
   return join(await mkdtemp(join(tmpdir(), "bcn-pulse-")), "pulse.sqlite");
@@ -194,6 +195,139 @@ test("el histórico publicado y el capturado de una obra conservan su procedenci
   } finally {
     firstStore?.close();
     secondStore?.close();
+    await rm(filename, { force: true });
+  }
+});
+
+test("tras reiniciar, la ingesta no crea una Obra nueva falsa ni otra alerta, y el histórico conserva la procedencia", async () => {
+  const filename = await databasePath();
+  const sent = [];
+  let now = new Date("2026-01-02T10:00:00Z");
+  const open = () => {
+    const worksStore = createSQLiteStateStore(filename, "works");
+    const historyStore = createSQLiteStateStore(filename, "history");
+    const alertStore = createSQLiteStateStore(filename, "alerts");
+    return {
+      worksStore,
+      historyStore,
+      alertStore,
+      tracker: createWorksTracker(new Set(), { persistence: worksStore }),
+      historicalStore: createHistoricalStore({ persistence: historyStore }),
+      alertService: createAlertService({
+        now: () => now,
+        persistence: alertStore,
+        sendEmail: (message) => sent.push(message)
+      })
+    };
+  };
+  const close = (instance) => {
+    instance?.worksStore.close();
+    instance?.historyStore.close();
+    instance?.alertStore.close();
+  };
+  let first;
+  let second;
+  try {
+    first = open();
+    await first.alertService.requestAlert({
+      email: "ana@example.com",
+      barrioId: barrios[0].id,
+      condition: ALERT_CONDITIONS.WORKS_NEW
+    });
+    first.alertService.verifyEmail(first.alertService.pendingVerificationTokens()[0]);
+    const seen = await ingestObservedWorks({
+      feed: {
+        source: "fuente oficial de obras",
+        publishedAt: "2026-01-02T10:00:00Z",
+        history: [{
+          codi: "obra-1",
+          descripcion: "Pavimento anterior",
+          publishedAt: "2026-01-01T10:00:00Z",
+          limitaciones: "sin geometría publicada"
+        }],
+        data: [{ id: "obra-1", descripcion: "Pavimento", fecha_inicio: "2026-01-03" }]
+      },
+      now: now.getTime(),
+      tracker: first.tracker,
+      historicalStore: first.historicalStore,
+      alertService: first.alertService,
+      capturedAt: "2026-01-02T10:01:00Z"
+    });
+    assert.equal(seen.observations[0].isNew, true);
+    assert.equal(sent.filter((message) => message.kind === "alert").length, 1);
+
+    close(first);
+    first = null;
+    second = open();
+    now = new Date("2026-01-03T10:00:00Z");
+    const absent = await ingestObservedWorks({
+      feed: { source: "fuente oficial de obras", publishedAt: "2026-01-03T10:00:00Z", data: [] },
+      now: now.getTime(),
+      tracker: second.tracker,
+      historicalStore: second.historicalStore,
+      alertService: second.alertService,
+      capturedAt: "2026-01-03T10:01:00Z"
+    });
+    const again = await ingestObservedWorks({
+      feed: {
+        source: "fuente oficial de obras",
+        publishedAt: "2026-01-03T11:00:00Z",
+        data: [{ id: "obra-1", descripcion: "Pavimento", fecha_inicio: "2026-01-03" }]
+      },
+      now: now.getTime(),
+      tracker: second.tracker,
+      historicalStore: second.historicalStore,
+      alertService: second.alertService,
+      capturedAt: "2026-01-03T11:01:00Z"
+    });
+    const changed = await ingestObservedWorks({
+      feed: {
+        source: "fuente oficial de obras",
+        publishedAt: "2026-01-03T12:00:00Z",
+        data: [{ id: "obra-2", descripcion: "Pavimento", direccion: "Carrer de Mallorca, 100" }]
+      },
+      now: now.getTime(),
+      tracker: second.tracker,
+      historicalStore: second.historicalStore,
+      alertService: second.alertService,
+      capturedAt: "2026-01-03T12:01:00Z"
+    });
+
+    assert.equal(absent.observations.length, 0);
+    assert.equal(again.observations[0].isNew, false);
+    assert.equal(changed.observations[0].isNew, true);
+    assert.equal(changed.observations[0].officialId, "obra-2");
+    assert.equal(sent.filter((message) => message.kind === "alert").length, 2);
+    assert.match(sent.at(-1).text, /obra-2|Pavimento/);
+
+    const history = queryHistorical(second.historicalStore, { layer: "works" });
+    const published = history.observations.find((item) => item.origin === "published");
+    const captured = history.observations.find((item) => item.origin === "captured" && item.officialId === "obra-1");
+    assert.equal(history.source, "fuente oficial de obras");
+    assert.equal(history.publishedAt, "2026-01-03T12:00:00Z");
+    assert.equal(published.officialId, "obra-1");
+    assert.equal(published.source, "fuente oficial de obras");
+    assert.equal(published.publishedAt, "2026-01-01T10:00:00Z");
+    assert.ok(published.limitations.includes("sin geometría publicada"));
+    assert.equal(captured.officialId, "obra-1");
+    assert.equal(captured.origin, "captured");
+    assert.equal(captured.source, "fuente oficial de obras");
+    assert.equal(captured.publishedAt, null);
+    assert.ok(captured.limitations.includes("hora publicada no disponible"));
+    assert.ok(captured.limitations.includes("fecha de fin no publicada"));
+    assert.equal(captured.startDate, "2026-01-03");
+
+    const neighborhood = buildNeighborhoodHistory({ barrio: barrios[0], layer: "works", store: second.historicalStore });
+    assert.equal(neighborhood.provenance.source, "fuente oficial de obras");
+    assert.equal(neighborhood.provenance.publishedAt, "2026-01-03T12:00:00Z");
+    assert.ok(neighborhood.provenance.limitations.includes("hora publicada no disponible"));
+    const csv = buildLayerCsv({ barrio: barrios[0], layer: "works", result: history });
+    assert.match(csv, /Fuente canónica;fuente oficial de obras/);
+    assert.match(csv, /Limitaciones;[\s\S]*hora publicada no disponible/);
+    assert.match(csv, /sin geometría publicada/);
+  } finally {
+    close(first);
+    close(second);
     await rm(filename, { force: true });
   }
 });

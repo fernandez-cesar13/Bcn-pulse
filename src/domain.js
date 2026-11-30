@@ -200,7 +200,8 @@ export function buildNeighborhoodHistory({ barrio, layer, result, store = null }
       capturedAt: observation.capturedAt ?? null,
       value: historicalValue(layer, observation),
       origin: observation.origin ?? "published",
-      publishedAt: observation.publishedAt ?? null
+      publishedAt: observation.publishedAt ?? null,
+      limitations: observation.limitations ?? []
     };
     const series = grouped.get(identity) ?? { identity, label: observation.name ?? observation.location ?? identity, points: [] };
     if (!series.points.some((candidate) =>
@@ -227,7 +228,11 @@ export function buildNeighborhoodHistory({ barrio, layer, result, store = null }
     series,
     gaps,
     hasHistory: series.length > 0,
-    provenance: { source: filtered.source ?? null, publishedAt: filtered.publishedAt ?? null }
+    provenance: {
+      source: filtered.source ?? null,
+      publishedAt: filtered.publishedAt ?? null,
+      limitations: [...new Set((filtered.observations ?? []).flatMap((observation) => observation.limitations ?? []))]
+    }
   };
 }
 
@@ -524,11 +529,29 @@ function normalizeWorkImpacts(value) {
   return road && sidewalk ? ["ambas"] : road ? ["calzada"] : sidewalk ? ["acera"] : [];
 }
 
+function listedLimitations(value) {
+  if (Array.isArray(value)) return value.flatMap(listedLimitations);
+  if (value === undefined || value === null || value === "") return [];
+  return [String(value).trim()].filter(Boolean);
+}
+
+function workLimitations(observation) {
+  const published = [
+    observation.limitations, observation.limitacion, observation.limitation, observation.limitaciones
+  ].flatMap(listedLimitations);
+  const absences = [
+    observation.publishedAt ? null : "hora publicada no disponible",
+    observation.startDate ? null : "fecha de inicio no publicada",
+    observation.endDate ? null : "fecha de fin no publicada"
+  ].filter(Boolean);
+  return [...new Set([...published, ...absences])];
+}
+
 function normalizeWorkObservation(row) {
   const officialId = firstValue(row, ["officialId", "official_id", "obraId", "obra_id", "id", "codi"]);
   if (officialId === undefined || officialId === null || officialId === "") return null;
   const impacts = normalizeWorkImpacts(firstValue(row, ["impacts", "impact", "afectacion", "afectació", "affectation"]));
-  return {
+  const observation = {
     officialId: String(officialId),
     location: firstValue(row, ["location", "address", "direccion", "adreca", "ubicacion", "ubicació"]) ?? null,
     description: firstValue(row, ["description", "descripcion", "descripcio", "descripció"]) ?? null,
@@ -540,6 +563,7 @@ function normalizeWorkObservation(row) {
     observedAt: firstValue(row, ["observedAt", "observed_at", "timestamp", "data_actualitzacio"]) ?? null,
     publishedAt: firstValue(row, ["publishedAt", "published_at", "hora_publicacio", "publicationTime"]) ?? null
   };
+  return { ...observation, limitations: workLimitations({ ...row, ...observation }) };
 }
 
 /*
@@ -730,6 +754,7 @@ export function buildLayerCsv({ barrio, layer, result, from = null, to = null } 
     ["Estado", result?.status ?? DATA_STATUS.UNAVAILABLE],
     ["Fuente canónica", result?.source ?? "No publicada"],
     ["Hora publicada", result?.publishedAt ?? "No disponible"],
+    ["Limitaciones", [...new Set((result?.observations ?? []).flatMap((observation) => observation.limitations ?? []))].join(" | ") || "Ninguna publicada"],
     [],
     csvColumns[layer].map(([, label]) => label)
   ];
