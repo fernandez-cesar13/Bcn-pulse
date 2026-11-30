@@ -63,7 +63,7 @@ export function createAlertService({
     const email = normalizeEmail(input.email);
     const key = emailKey(email);
     if (suppressions.has(key)) return { accepted: true };
-    const subscriber = subscribers.get(key) ?? { key, email, verified: false };
+    const subscriber = subscribers.get(key) ?? { key, email, verified: false, allUnsubscribeToken: randomUUID() };
     subscribers.set(key, subscriber);
     const alreadyExists = [...alerts.values()].some((alert) =>
       alert.subscriberKey === key && alert.barrioId === input.barrioId && alert.condition === input.condition
@@ -99,7 +99,8 @@ export function createAlertService({
       condition: entry.condition,
       status: "active",
       lastSentDay: null,
-      airActive: false
+      airActive: false,
+      unsubscribeToken: randomUUID()
     };
     const duplicate = [...alerts.values()].find((candidate) =>
       candidate.subscriberKey === alert.subscriberKey && candidate.barrioId === alert.barrioId && candidate.condition === alert.condition
@@ -121,12 +122,14 @@ export function createAlertService({
     let detected = null;
     if (alert.condition === ALERT_CONDITIONS.AIR_BAD) {
       const active = observations.some(isBadAir);
-      if (active && !alert.airActive) detected = "Calidad del aire mala";
+      if (active && (!alert.airActive || alert.lastSentDay !== currentDay)) detected = "Calidad del aire mala";
       alert.airActive = active;
     } else {
       const seen = workIdsByAlert.get(alert.id) ?? new Set();
       workIdsByAlert.set(alert.id, seen);
-      const newWork = observations.find((observation) => observation.officialId && !seen.has(String(observation.officialId)));
+      const newWork = observations.find((observation) =>
+        observation.isNew === true && observation.officialId && !seen.has(String(observation.officialId))
+      );
       observations.forEach((observation) => {
         if (observation.officialId) seen.add(String(observation.officialId));
       });
@@ -135,10 +138,8 @@ export function createAlertService({
     if (!detected || alert.lastSentDay === currentDay) return false;
     const subscriber = subscribers.get(alert.subscriberKey);
     if (!subscriber) return false;
-    const unsubscribeToken = randomUUID();
-    const allToken = randomUUID();
-    subscriber.unsubscribeToken = unsubscribeToken;
-    subscriber.allUnsubscribeToken = allToken;
+    const unsubscribeToken = alert.unsubscribeToken;
+    const allToken = subscriber.allUnsubscribeToken;
     const text = [
       `Barrio: ${barrio.name}`,
       `Hecho detectado: ${detected}`,
@@ -148,17 +149,19 @@ export function createAlertService({
       `Baja de esta Alerta: ${unsubscribeUrl(unsubscribeToken)}`,
       `Cancelar todas las Alertas: ${allUnsubscribeUrl(allToken)}`
     ].join("\n");
+    // Reserve the daily slot before awaiting an external transport. This
+    // prevents concurrent feed refreshes from sending duplicate messages.
+    alert.lastSentDay = currentDay;
     await sendEmail({
       kind: "alert", to: subscriber.email, alertId: alert.id, text, detected,
       unsubscribeToken, allUnsubscribeToken: allToken
     });
-    alert.lastSentDay = currentDay;
     return true;
   }
 
   function unsubscribe(token) {
     const subscriber = [...subscribers.values()].find((candidate) =>
-      candidate.unsubscribeToken === token || candidate.allUnsubscribeToken === token
+      candidate.allUnsubscribeToken === token
     );
     if (!subscriber) return false;
     for (const [id, alert] of alerts) {
@@ -173,12 +176,18 @@ export function createAlertService({
   }
 
   function unsubscribeAlert(token) {
-    const alert = [...alerts.values()].find((candidate) => {
-      const subscriber = subscribers.get(candidate.subscriberKey);
-      return subscriber?.unsubscribeToken === token;
-    });
+    const alert = [...alerts.values()].find((candidate) => candidate.unsubscribeToken === token);
     if (!alert) return false;
     alerts.delete(alert.id);
+    if (![...alerts.values()].some((candidate) => candidate.subscriberKey === alert.subscriberKey)) {
+      const subscriber = subscribers.get(alert.subscriberKey);
+      subscribers.delete(alert.subscriberKey);
+      suppressions.add(alert.subscriberKey);
+      for (const [pendingToken, entry] of verificationTokens) {
+        if (entry.subscriberKey === alert.subscriberKey) verificationTokens.delete(pendingToken);
+      }
+      if (subscriber) subscriber.allUnsubscribeToken = null;
+    }
     return true;
   }
 
@@ -211,7 +220,11 @@ export function createAlertService({
     pendingVerificationTokens: () => [...verificationTokens.keys()],
     unsubscribeToken: (alertId) => {
       const alert = alertFor(alertId);
-      return subscribers.get(alert.subscriberKey)?.unsubscribeToken ?? null;
+      return alert.unsubscribeToken;
+    },
+    allUnsubscribeToken: (alertId) => {
+      const alert = alertFor(alertId);
+      return subscribers.get(alert.subscriberKey)?.allUnsubscribeToken ?? null;
     },
     suppressionCount: () => suppressions.size
   };

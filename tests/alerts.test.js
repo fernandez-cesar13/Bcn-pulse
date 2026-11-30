@@ -86,7 +86,7 @@ test("la baja individual y global eliminan alertas, y un rebote permanente exige
 
   await service.evaluateAndNotify({ alertId: alert.id, observations: [{ category: "mala" }], barrio, publishedAt: "2026-01-02T10:00:00Z", source: "https://source.example/air" });
   const unsubscribeToken = service.unsubscribeToken(alert.id);
-  assert.equal(service.unsubscribe(unsubscribeToken), true);
+  assert.equal(service.unsubscribeAlert(unsubscribeToken), true);
   assert.equal(service.activeAlerts().length, 0);
   assert.equal(service.suppressionCount(), 1);
 });
