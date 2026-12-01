@@ -390,6 +390,11 @@ export function filterBicingObservationsByBarrio(result, barrio) {
   return { ...result, observations: result.observations.filter(({ longitude, latitude }) => inBarrio([longitude, latitude])) };
 }
 
+export function findBarrioAt(position, areas = barrios) {
+  if (!Number.isFinite(position?.longitude) || !Number.isFinite(position?.latitude)) return null;
+  return areas.find((barrio) => pointInBarrio([position.longitude, position.latitude], barrio)) ?? null;
+}
+
 function pointInBarrio([longitude, latitude], barrio) {
   if (!barrio?.geometry) return false;
   const polygons = barrio.geometry.type === "Polygon"

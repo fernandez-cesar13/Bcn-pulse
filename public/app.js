@@ -1,6 +1,7 @@
 import { barrios } from "../src/fixtures/barrios.js";
 import { createMapProjection } from "../src/map.js";
-import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, buildChartImage, renderHistoryChart, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio } from "../src/domain.js";
+import { centerMapViewport, requestApproximateLocation } from "../src/location.js";
+import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, buildChartImage, renderHistoryChart, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio, findBarrioAt } from "../src/domain.js";
 import { createLanguageStore, translate } from "../src/i18n.js";
 
 const store = createSelectionStore();
@@ -17,7 +18,13 @@ function applyLanguage() {
     });
   });
   document.title = t("app.title");
+  renderLocationCopy();
 }
+const CITY_VIEWBOX = "0 0 100 100";
+const MAP_FRAME = { left: 12, top: 8, width: 76, height: 84 };
+let locationRequestId = 0;
+let locationCopy = null;
+let mapCenteredOnDevice = false;
 applyLanguage();
 const languageSelect = document.querySelector("#language");
 languageSelect.value = language;
@@ -594,6 +601,9 @@ drawOfficialMap();
 
 select.addEventListener("change", () => {
   if (!select.value) return;
+  locationRequestId += 1;
+  document.querySelector("#locate").disabled = false;
+  clearDeviceLocation();
   store.write(select.value);
   render(select.value);
   loadAllLayers();
@@ -631,11 +641,76 @@ document.querySelector("#works-toggle").addEventListener("change", async (event)
   renderWorks(barrio ? filterWorksObservationsByBarrio(worksResult, barrio) : worksResult);
 });
 
-document.querySelector("#locate").addEventListener("click", () => {
+function renderLocationCopy() {
   const note = document.querySelector("#location-note");
-  if (!navigator.geolocation) { note.textContent = "Este dispositivo no ofrece ubicación. Puedes elegir el barrio manualmente."; return; }
-  note.textContent = "Solicitando permiso…";
-  navigator.geolocation.getCurrentPosition(() => { note.textContent = "Ubicación recibida. Elige el barrio que quieras consultar."; }, () => { note.textContent = "No hemos podido acceder a tu ubicación. Puedes elegir el barrio manualmente."; });
+  note.textContent = locationCopy
+    ? t(locationCopy.key).replace("{name}", locationCopy.name ?? "")
+    : t("location.note");
+  document.querySelector(".map-footnote").textContent = mapCenteredOnDevice ? t("location.footnote") : t("map.footnote");
+}
+
+function applyMapViewport(viewBox) {
+  for (const id of ["#barrio-map", "#traffic-segments"]) {
+    document.querySelector(id).setAttribute("viewBox", viewBox);
+  }
+  const [minX, minY, width, height] = viewBox.split(" ").map(Number);
+  for (const id of ["#bicing-markers", "#air-markers", "#works-markers", "#user-location"]) {
+    const layer = document.querySelector(id);
+    layer.style.inset = "auto";
+    layer.style.left = `${MAP_FRAME.left - (minX / width) * MAP_FRAME.width}%`;
+    layer.style.top = `${MAP_FRAME.top - (minY / height) * MAP_FRAME.height}%`;
+    layer.style.width = `${(100 / width) * MAP_FRAME.width}%`;
+    layer.style.height = `${(100 / height) * MAP_FRAME.height}%`;
+  }
+}
+
+function showDevicePosition(position) {
+  const projected = mapProjection.project([position.longitude, position.latitude]);
+  const dot = document.querySelector("#user-location-dot");
+  dot.style.left = `${projected.x}%`;
+  dot.style.top = `${projected.y}%`;
+  document.querySelector("#user-location").hidden = false;
+  document.querySelector(".city-label").hidden = true;
+  mapCenteredOnDevice = true;
+  applyMapViewport(centerMapViewport(position, mapProjection));
+  renderLocationCopy();
+}
+
+function clearDeviceLocation() {
+  mapCenteredOnDevice = false;
+  locationCopy = null;
+  document.querySelector("#user-location").hidden = true;
+  document.querySelector(".city-label").hidden = false;
+  applyMapViewport(CITY_VIEWBOX);
+  renderLocationCopy();
+}
+
+document.querySelector("#locate").addEventListener("click", async () => {
+  const requestId = ++locationRequestId;
+  const button = document.querySelector("#locate");
+  button.disabled = true;
+  locationCopy = { key: "location.requesting" };
+  renderLocationCopy();
+  try {
+    const result = await requestApproximateLocation(navigator.geolocation);
+    if (requestId !== locationRequestId) return;
+    if (result.status !== "granted") {
+      locationCopy = { key: result.status === "denied" ? "location.denied" : "location.unavailable" };
+      renderLocationCopy();
+      return;
+    }
+    const barrio = findBarrioAt(result);
+    locationCopy = barrio
+      ? { key: "location.identified", name: barrio.name }
+      : { key: "location.outside" };
+    showDevicePosition(result);
+    if (!barrio) return;
+    store.write(barrio.id);
+    render(barrio.id);
+    loadAllLayers();
+  } finally {
+    if (requestId === locationRequestId) button.disabled = false;
+  }
 });
 
 document.querySelector("#alert-form").addEventListener("submit", async (event) => {

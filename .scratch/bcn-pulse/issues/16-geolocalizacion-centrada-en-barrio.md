@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] La solicitud de ubicación solo ocurre después de una acción explícita.
-- [ ] Una ubicación concedida centra el mapa en la posición recibida.
-- [ ] La interfaz identifica el Barrio correspondiente cuando puede determinarlo.
-- [ ] Una ubicación denegada o no disponible mantiene la selección manual.
-- [ ] No se almacena la ubicación del dispositivo.
+- [x] La solicitud de ubicación solo ocurre después de una acción explícita.
+- [x] Una ubicación concedida centra el mapa en la posición recibida.
+- [x] La interfaz identifica el Barrio correspondiente cuando puede determinarlo.
+- [x] Una ubicación denegada o no disponible mantiene la selección manual.
+- [x] No se almacena la ubicación del dispositivo.
