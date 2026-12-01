@@ -3,9 +3,12 @@ import { createMapProjection } from "../src/map.js";
 import { centerMapViewport, requestApproximateLocation } from "../src/location.js";
 import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, buildChartImage, renderHistoryChart, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio, findBarrioAt } from "../src/domain.js";
 import { createLanguageStore, translate } from "../src/i18n.js";
+import { applyStoredLayerSelection, createLayerSelectionStore } from "../src/layer-selection.js";
 
 const store = createSelectionStore();
 const languageStore = createLanguageStore();
+const layerSelection = createLayerSelectionStore();
+const restoredLayers = applyStoredLayerSelection(document, layerSelection);
 let language = languageStore.read();
 const t = (key) => translate(language, key);
 function applyLanguage() {
@@ -609,7 +612,13 @@ select.addEventListener("change", () => {
   loadAllLayers();
 });
 
+function rememberLayer(layer, active) {
+  if (active) layerSelection.activate(layer);
+  else layerSelection.deactivate(layer);
+}
+
 document.querySelector("#bicing-toggle").addEventListener("change", async (event) => {
+  rememberLayer("bicing", event.target.checked);
   if (event.target.checked && !bicingResult) await refreshBicing();
   const selected = store.read();
   renderBicingMarkers(bicingResult, selected ? filterBicingObservationsByBarrio(bicingResult, barrios.find((barrio) => barrio.id === selected)) : bicingResult);
@@ -621,6 +630,7 @@ document.querySelector("#bicing-toggle").addEventListener("change", async (event
 });
 
 document.querySelector("#air-toggle").addEventListener("change", async (event) => {
+  rememberLayer("air", event.target.checked);
   if (event.target.checked && !airResult) await refreshAir();
   const selected = store.read();
   const barrio = selected && barrios.find((item) => item.id === selected);
@@ -628,6 +638,7 @@ document.querySelector("#air-toggle").addEventListener("change", async (event) =
 });
 
 document.querySelector("#traffic-toggle").addEventListener("change", async (event) => {
+  rememberLayer("traffic", event.target.checked);
   if (event.target.checked && !trafficResult) await refreshTraffic();
   const selected = store.read();
   const barrio = selected && barrios.find((item) => item.id === selected);
@@ -635,6 +646,7 @@ document.querySelector("#traffic-toggle").addEventListener("change", async (even
 });
 
 document.querySelector("#works-toggle").addEventListener("change", async (event) => {
+  rememberLayer("works", event.target.checked);
   if (event.target.checked && !worksResult) await refreshWorks();
   const selected = store.read();
   const barrio = selected && barrios.find((item) => item.id === selected);
@@ -756,4 +768,7 @@ const previous = store.read();
 if (previous) {
   render(previous, true);
   loadAllLayers();
+}
+for (const layer of restoredLayers) {
+  document.querySelector(`#${layer}-toggle`).dispatchEvent(new Event("change"));
 }
