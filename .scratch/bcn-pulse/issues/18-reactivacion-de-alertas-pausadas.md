@@ -4,11 +4,11 @@
 
 **Blocked by:** 08 — Alertas por correo
 
-**Status:** ready-for-agent
+**Status:** resolved
 
-- [ ] Un rebote permanente pausa la Alerta correspondiente.
-- [ ] Una Alerta pausada no vuelve a enviar avisos automáticamente.
-- [ ] La persona puede solicitar una nueva confirmación sin revelar información de registro.
-- [ ] Un enlace de confirmación válido y de un solo uso reactiva la Alerta.
-- [ ] Un enlace caducado, reutilizado o inválido no reactiva la Alerta.
-- [ ] Las pruebas cubren pausa, reenvío de confirmación y reactivación.
+- [x] Un rebote permanente pausa la Alerta correspondiente.
+- [x] Una Alerta pausada no vuelve a enviar avisos automáticamente.
+- [x] La persona puede solicitar una nueva confirmación sin revelar información de registro.
+- [x] Un enlace de confirmación válido y de un solo uso reactiva la Alerta.
+- [x] Un enlace caducado, reutilizado o inválido no reactiva la Alerta.
+- [x] Las pruebas cubren pausa, reenvío de confirmación y reactivación.
