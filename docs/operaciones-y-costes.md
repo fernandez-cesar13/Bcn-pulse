@@ -22,6 +22,8 @@ Configurar una alerta de facturación al 80% (24 €) y otra al 100% (30 €), c
 
 ## Lista de salida
 
+Se documenta y firma en [`registro-de-lanzamiento.md`](registro-de-lanzamiento.md).
+
 - [ ] Tres comparaciones manuales en momentos distintos contra las fuentes oficiales.
 - [ ] Entrega de una Alerta verificada y baja individual con un clic.
 - [ ] Verificación de baja global.

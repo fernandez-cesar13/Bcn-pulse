@@ -31,4 +31,4 @@ No se usan cookies no esenciales ni se guarda la ubicación del dispositivo. La 
 
 ## Verificación manual
 
-Antes de cada lanzamiento se comparan tres capturas de BCN Pulse con la fuente oficial en momentos distintos (mañana, tarde y otro día). Se anotan fecha, Capa, identificador consultado, valor publicado, valor mostrado y enlace de la fuente en el registro de lanzamiento.
+Antes de cada lanzamiento se comparan tres capturas de BCN Pulse con la fuente oficial en momentos distintos (mañana, tarde y otro día). Se anotan fecha, Capa, identificador consultado, valor publicado, valor mostrado y enlace de la fuente en el [registro de lanzamiento](registro-de-lanzamiento.md).
