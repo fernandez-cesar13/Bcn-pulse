@@ -748,6 +748,24 @@ document.querySelector("#alert-form").addEventListener("submit", async (event) =
   }
 });
 
+document.querySelector("#reactivation-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const note = document.querySelector("#reactivation-note");
+  try {
+    const form = new FormData(event.currentTarget);
+    const response = await fetch("/api/alerts/reactivation", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: form.get("email") })
+    });
+    note.textContent = response.ok
+      ? "Si ese correo tiene Alertas pausadas, te enviaremos un enlace para confirmarlo."
+      : "No hemos podido procesar la solicitud.";
+  } catch {
+    note.textContent = "No hemos podido procesar la solicitud.";
+  }
+});
+
 document.querySelector("#export-csv").addEventListener("click", () => exportCurrentSelection("csv"));
 document.querySelector("#export-image").addEventListener("click", () => exportCurrentSelection("image"));
 document.querySelector("#export-layer").addEventListener("change", () => {

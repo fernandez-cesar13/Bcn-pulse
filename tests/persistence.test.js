@@ -40,6 +40,32 @@ test("las Alertas verificadas sobreviven a una nueva instancia del servicio", as
   }
 });
 
+test("una Alerta pausada y su enlace de reactivación pendiente sobreviven a un reinicio", async () => {
+  const filename = await databasePath();
+  let firstStore;
+  let secondStore;
+  try {
+    const sent = [];
+    firstStore = createSQLiteStateStore(filename, "alerts");
+    const first = createAlertService({ persistence: firstStore, sendEmail: (message) => sent.push(message) });
+    await first.requestAlert({ email: "ana@example.com", barrioId: barrios[0].id, condition: ALERT_CONDITIONS.AIR_BAD });
+    first.verifyEmail(first.pendingVerificationTokens()[0]);
+    first.recordPermanentBounce(first.activeAlerts()[0].id);
+    await first.requestReactivation({ email: "ana@example.com" });
+    const [{ token }] = sent.at(-1).links;
+
+    secondStore = createSQLiteStateStore(filename, "alerts");
+    const second = createAlertService({ persistence: secondStore, sendEmail: (message) => sent.push(message) });
+    assert.equal(second.activeAlerts()[0].status, "paused");
+    assert.deepEqual(second.confirmReactivation(token), { reactivated: true });
+    assert.equal(second.activeAlerts()[0].status, "active");
+  } finally {
+    firstStore?.close();
+    secondStore?.close();
+    await rm(filename, { force: true });
+  }
+});
+
 test("una obra observada no se marca como Obra nueva si reaparece tras reiniciar", async () => {
   const filename = await databasePath();
   let firstStore;

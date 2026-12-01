@@ -7,6 +7,11 @@ export const ALERT_CONDITIONS = Object.freeze({
   WORKS_NEW: "works-new"
 });
 
+const CONDITION_LABELS = Object.freeze({
+  [ALERT_CONDITIONS.AIR_BAD]: "Calidad del aire mala",
+  [ALERT_CONDITIONS.WORKS_NEW]: "Obra nueva"
+});
+
 const DEFAULT_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const MADRID_TIME_ZONE = "Europe/Madrid";
 
@@ -30,8 +35,12 @@ function isBadAir(observation) {
   return airReadingActivatesBadAlert(observation);
 }
 
-function validateRequest({ email, barrioId, condition }) {
+function validateEmail(email) {
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(normalizeEmail(email))) throw new Error("Invalid email");
+}
+
+function validateRequest({ email, barrioId, condition }) {
+  validateEmail(email);
   if (!barrios.some((barrio) => barrio.id === barrioId)) throw new Error("Unknown barrio");
   if (!Object.values(ALERT_CONDITIONS).includes(condition)) throw new Error("Unknown condition");
 }
@@ -46,7 +55,7 @@ export function createAlertService({
   const subscribers = new Map();
   const alerts = new Map();
   const verificationTokens = new Map();
-  const bounceTokens = new Map();
+  const reactivationTokens = new Map();
   const suppressions = new Set();
   const workIdsByAlert = new Map();
 
@@ -54,7 +63,7 @@ export function createAlertService({
     subscribers: [...subscribers.values()],
     alerts: [...alerts.values()],
     verificationTokens: [...verificationTokens.entries()],
-    bounceTokens: [...bounceTokens.entries()],
+    reactivationTokens: [...reactivationTokens.entries()],
     suppressions: [...suppressions],
     workIdsByAlert: [...workIdsByAlert.entries()].map(([id, ids]) => [id, [...ids]])
   });
@@ -63,14 +72,23 @@ export function createAlertService({
     stored.subscribers?.forEach((item) => subscribers.set(item.key, item));
     stored.alerts?.forEach((item) => alerts.set(item.id, item));
     stored.verificationTokens?.forEach(([token, item]) => verificationTokens.set(token, item));
-    stored.bounceTokens?.forEach(([token, item]) => bounceTokens.set(token, item));
+    stored.reactivationTokens?.forEach(([token, item]) => reactivationTokens.set(token, item));
     stored.suppressions?.forEach((key) => suppressions.add(key));
     stored.workIdsByAlert?.forEach(([id, ids]) => workIdsByAlert.set(id, new Set(ids)));
   }
 
   const verificationUrl = (token) => `${appUrl}/api/alerts/verify?token=${encodeURIComponent(token)}`;
+  const reactivationUrl = (token) => `${appUrl}/reactivate?token=${encodeURIComponent(token)}`;
   const unsubscribeUrl = (token) => `${appUrl}/unsubscribe?token=${encodeURIComponent(token)}`;
   const allUnsubscribeUrl = (token) => `${appUrl}/unsubscribe-all?token=${encodeURIComponent(token)}`;
+
+  function forgetPendingLinks(subscriberKey) {
+    for (const tokens of [verificationTokens, reactivationTokens]) {
+      for (const [token, entry] of tokens) {
+        if (entry.subscriberKey === subscriberKey) tokens.delete(token);
+      }
+    }
+  }
 
   function alertFor(id) {
     const alert = alerts.get(id);
@@ -190,9 +208,7 @@ export function createAlertService({
     for (const [id, alert] of alerts) {
       if (alert.subscriberKey === subscriber.key) alerts.delete(id);
     }
-    for (const [pendingToken, entry] of verificationTokens) {
-      if (entry.subscriberKey === subscriber.key) verificationTokens.delete(pendingToken);
-    }
+    forgetPendingLinks(subscriber.key);
     subscribers.delete(subscriber.key);
     suppressions.add(subscriber.key);
     save();
@@ -203,12 +219,13 @@ export function createAlertService({
     const alert = [...alerts.values()].find((candidate) => candidate.unsubscribeToken === token);
     if (!alert) return false;
     alerts.delete(alert.id);
+    for (const [token, entry] of reactivationTokens) {
+      if (entry.alertId === alert.id) reactivationTokens.delete(token);
+    }
     if (![...alerts.values()].some((candidate) => candidate.subscriberKey === alert.subscriberKey)) {
       const subscriber = subscribers.get(alert.subscriberKey);
       subscribers.delete(alert.subscriberKey);
-      for (const [pendingToken, entry] of verificationTokens) {
-        if (entry.subscriberKey === alert.subscriberKey) verificationTokens.delete(pendingToken);
-      }
+      forgetPendingLinks(alert.subscriberKey);
       if (subscriber) subscriber.allUnsubscribeToken = null;
     }
     save();
@@ -222,27 +239,58 @@ export function createAlertService({
     return true;
   }
 
-  function requestBounceReactivation(alertId) {
-    const alert = alertFor(alertId);
-    if (alert.status !== "paused") throw new Error("Alert is not paused");
-    const token = randomUUID();
-    bounceTokens.set(token, { alertId, expiresAt: new Date(now()).getTime() + verificationTtlMs });
-    return token;
+  async function requestReactivation({ email } = {}) {
+    validateEmail(email);
+    const key = emailKey(email);
+    const subscriber = subscribers.get(key);
+    const currentTime = new Date(now()).getTime();
+    const withLiveLink = new Set([...reactivationTokens.values()]
+      .filter((entry) => currentTime < entry.expiresAt)
+      .map((entry) => entry.alertId));
+    const needingLink = [...alerts.values()].filter((alert) =>
+      alert.subscriberKey === key && alert.status === "paused" && !withLiveLink.has(alert.id)
+    );
+    // Same answer, status and timing whether or not the address is known or has
+    // paused Alertas, and at most one live link per Alerta so the form cannot
+    // flood a mailbox. The email is therefore sent without awaiting the transport.
+    if (!subscriber || needingLink.length === 0) return { accepted: true };
+    const links = needingLink.map((alert) => {
+      const token = randomUUID();
+      reactivationTokens.set(token, { subscriberKey: key, alertId: alert.id, expiresAt: currentTime + verificationTtlMs });
+      return { alertId: alert.id, token };
+    });
+    save();
+    const lines = links.map(({ alertId, token }) => {
+      const alert = alerts.get(alertId);
+      const barrioName = barrios.find((barrio) => barrio.id === alert.barrioId)?.name ?? alert.barrioId;
+      return `- ${CONDITION_LABELS[alert.condition]} en ${barrioName}: ${reactivationUrl(token)}`;
+    });
+    const text = [
+      "Confirma tu correo para reactivar cada Alerta pausada con su propio enlace:",
+      ...lines,
+      "Cada enlace caduca y solo puede usarse una vez."
+    ].join("\n");
+    (async () => sendEmail({ kind: "reactivation", to: subscriber.email, links, unsubscribeToken: null, text }))()
+      .catch((error) => console.error("[BCN Pulse] no se pudo enviar el correo de reactivación", error.message));
+    return { accepted: true };
   }
 
-  function confirmBounceReactivation(token) {
-    const entry = bounceTokens.get(token);
-    bounceTokens.delete(token);
-    if (!entry || new Date(now()).getTime() >= entry.expiresAt) throw new Error("Invalid reactivation token");
-    const alert = alertFor(entry.alertId);
-    alert.status = "active";
+  function confirmReactivation(token) {
+    const entry = reactivationTokens.get(token);
+    reactivationTokens.delete(token);
+    const alert = entry && alerts.get(entry.alertId);
+    const valid = alert && alert.status === "paused" && new Date(now()).getTime() < entry.expiresAt;
+    if (valid) {
+      alert.status = "active";
+      alert.airActive = false;
+    }
     save();
-    return { ...alert };
+    return valid ? { reactivated: true } : { reactivated: false, reason: "invalid-token" };
   }
 
   return {
     requestAlert, verifyEmail, evaluateAndNotify, activeAlerts, unsubscribe, unsubscribeAlert,
-    recordPermanentBounce, requestBounceReactivation, confirmBounceReactivation,
+    recordPermanentBounce, requestReactivation, confirmReactivation,
     pendingVerificationTokens: () => [...verificationTokens.keys()],
     unsubscribeToken: (alertId) => {
       const alert = alertFor(alertId);

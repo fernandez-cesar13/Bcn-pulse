@@ -60,7 +60,11 @@ export function createSmtpTransport({
       await command(socket, `MAIL FROM:<${from}>`);
       await command(socket, `RCPT TO:<${to}>`);
       await command(socket, "DATA");
-      const subject = kind === "verification" ? "Verifica tu Alerta de BCN Pulse" : "Aviso de BCN Pulse";
+      const subjects = {
+        verification: "Verifica tu Alerta de BCN Pulse",
+        reactivation: "Confirma tu correo para reactivar tus Alertas de BCN Pulse"
+      };
+      const subject = subjects[kind] ?? "Aviso de BCN Pulse";
       const body = [
         `From: BCN Pulse <${from}>`,
         `To: ${to}`,

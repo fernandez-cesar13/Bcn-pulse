@@ -109,6 +109,31 @@ async function alertRequest(request, response) {
   }
 }
 
+async function reactivationRequest(request, response) {
+  try {
+    const body = await readJson(request);
+    const result = await alertService.requestReactivation(body);
+    return json(response, 202, result);
+  } catch {
+    return json(response, 400, { error: "Solicitud de reactivación no válida" });
+  }
+}
+
+async function reactivationConfirm(request, response) {
+  try {
+    const { token } = await readJson(request);
+    const result = alertService.confirmReactivation(token);
+    return json(response, result.reactivated ? 200 : 400, result);
+  } catch {
+    return json(response, 400, { error: "Confirmación de reactivación no válida" });
+  }
+}
+
+async function reactivatePage(response) {
+  response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+  response.end(await readFile(join(root, "public", "reactivate.html")));
+}
+
 function alertAction(request, response, action) {
   const url = new URL(request.url, "http://localhost");
   try {
@@ -241,6 +266,9 @@ createServer(async (request, response) => {
   const pathname = new URL(request.url, "http://localhost").pathname;
   if (pathname === "/api/alerts/request" && request.method === "POST") return alertRequest(request, response);
   if (pathname === "/api/alerts/verify" && request.method === "GET") return alertAction(request, response, "verify");
+  if (pathname === "/api/alerts/reactivation" && request.method === "POST") return reactivationRequest(request, response);
+  if (pathname === "/api/alerts/reactivate" && request.method === "POST") return reactivationConfirm(request, response);
+  if (pathname === "/reactivate" && request.method === "GET") return reactivatePage(response);
   if (pathname === "/api/alerts/unsubscribe" && request.method === "GET") return alertAction(request, response, "unsubscribe");
   if (pathname === "/api/alerts/unsubscribe-all" && request.method === "GET") return alertAction(request, response, "unsubscribe-all");
   if ((pathname === "/unsubscribe" || pathname === "/unsubscribe-all") && request.method === "GET") return unsubscribePage(request, response);

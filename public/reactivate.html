@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BCN Pulse · Reactivar Alerta</title>
+  <link rel="stylesheet" href="/public/styles.css">
+</head>
+<body>
+  <main class="alerts-panel" style="max-width: 42rem; margin: 8rem auto">
+    <p class="eyebrow">BCN Pulse</p>
+    <h1 id="title">Reactivar tu Alerta</h1>
+    <p id="message">Pulsa el botón para confirmar tu correo y reactivar esta Alerta pausada.</p>
+    <button id="confirm" class="button button-dark" type="button">Confirmar y reactivar</button>
+    <a class="button button-light" href="/">Volver a BCN Pulse</a>
+  </main>
+  <script>
+    // The link alone changes nothing: mail scanners that open it cannot reactivate the Alerta.
+    const token = new URLSearchParams(location.search).get("token") ?? "";
+    const button = document.querySelector("#confirm");
+    const show = (title, message) => {
+      document.querySelector("#title").textContent = title;
+      document.querySelector("#message").textContent = message;
+    };
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      try {
+        const response = await fetch("/api/alerts/reactivate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ token })
+        });
+        const result = await response.json();
+        if (result.reactivated) {
+          button.hidden = true;
+          show("Alerta reactivada", "Hemos confirmado tu correo. Volverás a recibir avisos de esta Alerta.");
+        } else {
+          show("Enlace no válido", "El enlace ha caducado o ya se ha utilizado. Puedes pedir uno nuevo desde BCN Pulse.");
+        }
+      } catch {
+        button.disabled = false;
+        show("No se pudo reactivar la Alerta", "Inténtalo de nuevo en unos minutos.");
+      }
+    });
+  </script>
+</body>
+</html>
