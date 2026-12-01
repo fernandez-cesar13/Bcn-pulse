@@ -14,8 +14,9 @@
     <a class="button button-dark" href="/">Volver a BCN Pulse</a>
   </main>
   <script>
-    const action = "__UNSUBSCRIBE_ACTION__";
-    const token = __UNSUBSCRIBE_TOKEN__;
+    // Read from the URL in the browser: the server never writes link data into this script.
+    const action = location.pathname === "/unsubscribe-all" ? "unsubscribe-all" : "unsubscribe";
+    const token = new URLSearchParams(location.search).get("token") ?? "";
     fetch(`/api/alerts/${action}?token=${encodeURIComponent(token)}`)
       .then(async (response) => {
         const result = await response.json();

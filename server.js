@@ -153,14 +153,9 @@ function alertAction(request, response, action) {
   }
 }
 
-async function unsubscribePage(request, response) {
-  const url = new URL(request.url, "http://localhost");
-  const action = url.pathname === "/unsubscribe-all" ? "unsubscribe-all" : "unsubscribe";
-  const file = join(root, "public", "unsubscribe.html");
+async function unsubscribePage(response) {
   response.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-  response.end((await readFile(file, "utf8"))
-    .replaceAll("__UNSUBSCRIBE_ACTION__", action)
-    .replaceAll("__UNSUBSCRIBE_TOKEN__", JSON.stringify(url.searchParams.get("token") ?? "")));
+  response.end(await readFile(join(root, "public", "unsubscribe.html")));
 }
 
 async function bicingResponse(response) {
@@ -271,7 +266,7 @@ createServer(async (request, response) => {
   if (pathname === "/reactivate" && request.method === "GET") return reactivatePage(response);
   if (pathname === "/api/alerts/unsubscribe" && request.method === "GET") return alertAction(request, response, "unsubscribe");
   if (pathname === "/api/alerts/unsubscribe-all" && request.method === "GET") return alertAction(request, response, "unsubscribe-all");
-  if ((pathname === "/unsubscribe" || pathname === "/unsubscribe-all") && request.method === "GET") return unsubscribePage(request, response);
+  if ((pathname === "/unsubscribe" || pathname === "/unsubscribe-all") && request.method === "GET") return unsubscribePage(response);
   if (pathname === "/api/bicing") return bicingResponse(response);
   if (pathname === "/api/air") return airResponse(response);
   if (pathname === "/api/traffic") return trafficResponse(response);
@@ -280,10 +275,12 @@ createServer(async (request, response) => {
   const requested = pathname === "/" ? "/public/index.html" : pathname;
   const file = normalize(join(root, requested));
   if (!file.startsWith(root)) return response.writeHead(403).end();
+  let content;
   try {
-    response.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream" });
-    response.end(await readFile(file));
+    content = await readFile(file);
   } catch {
-    response.writeHead(404).end("Not found");
+    return response.writeHead(404).end("Not found");
   }
+  response.writeHead(200, { "Content-Type": types[extname(file)] ?? "application/octet-stream" });
+  response.end(content);
 }).listen(process.env.PORT ?? 4173, () => console.log("BCN Pulse: http://localhost:4173"));
