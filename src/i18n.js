@@ -34,7 +34,10 @@ export const translations = Object.freeze({
     "map.zoomOut": "Alejar",
     "map.city": "Ver toda Barcelona",
     "query.label": "Barrio",
-    "query.placeholder": "Selecciona un barrio...",
+    "query.placeholder": "Busca un barrio o distrito",
+    "query.noResults": "Ningún barrio ni distrito coincide con «{text}».",
+    "query.oneResult": "1 barrio encontrado.",
+    "query.results": "{count} barrios encontrados.",
     "layers.title": "Capas de datos",
     "layers.note": "Activa cada capa de forma independiente.",
     "layer.bicing": "Capa Bicing",
@@ -95,7 +98,10 @@ export const translations = Object.freeze({
     "map.zoomOut": "Allunyar",
     "map.city": "Veure tot Barcelona",
     "query.label": "Barri",
-    "query.placeholder": "Selecciona un barri...",
+    "query.placeholder": "Cerca un barri o districte",
+    "query.noResults": "Cap barri ni districte coincideix amb «{text}».",
+    "query.oneResult": "1 barri trobat.",
+    "query.results": "{count} barris trobats.",
     "layers.title": "Capes de dades",
     "layers.note": "Activa cada capa de manera independent.",
     "layer.bicing": "Capa Bicing",
@@ -145,6 +151,7 @@ export function createLanguageStore(storage = globalThis.localStorage, key = LAN
   };
 }
 
-export function translate(language, key) {
-  return translations[chooseLanguage(language)]?.[key] ?? translations.es[key] ?? key;
+export function translate(language, key, values = {}) {
+  const text = translations[chooseLanguage(language)]?.[key] ?? translations.es[key] ?? key;
+  return text.replace(/\{(\w+)\}/g, (hole, name) => (name in values ? String(values[name]) : hole));
 }

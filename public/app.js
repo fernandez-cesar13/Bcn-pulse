@@ -5,13 +5,14 @@ import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataSt
 import { createLanguageStore, translate } from "../src/i18n.js";
 import { applyStoredLayerSelection, createLayerSelectionStore } from "../src/layer-selection.js";
 import { SHEET_STATES, dragSheetHeight, lowerSheet, raiseSheet, settleSheet } from "../src/bottom-sheet.js";
+import { describeSearchResults, moveActiveResult, searchBarrios } from "../src/barrio-search.js";
 
 const store = createSelectionStore();
 const languageStore = createLanguageStore();
 const layerSelection = createLayerSelectionStore();
 const restoredLayers = applyStoredLayerSelection(document, layerSelection);
 let language = languageStore.read();
-const t = (key) => translate(language, key);
+const t = (key, values) => translate(language, key, values);
 function applyLanguage() {
   document.documentElement.lang = language;
   document.querySelectorAll("[data-i18n]").forEach((element) => { element.textContent = t(element.dataset.i18n); });
@@ -36,8 +37,11 @@ languageSelect.addEventListener("change", () => {
   layers = [[t("layer.bicing"), "bicing"], [t("layer.air"), "air"], [t("layer.traffic"), "traffic"], [t("layer.works"), "works"]];
   historyNames = { bicing: t("layer.bicing"), air: t("layer.air"), traffic: t("layer.traffic"), works: t("layer.works") };
   if (store.read()) render(store.read());
+  if (!searchList.hidden || searchStatus.textContent) showSearchResults();
 });
-const select = document.querySelector("#barrio");
+const searchInput = document.querySelector("#barrio-search");
+const searchList = document.querySelector("#barrio-options");
+const searchStatus = document.querySelector("#barrio-search-status");
 const summary = document.querySelector("#summary");
 let layers = [
   [t("layer.bicing"), "bicing"], [t("layer.air"), "air"], [t("layer.traffic"), "traffic"], [t("layer.works"), "works"]
@@ -150,20 +154,9 @@ async function exportCurrentSelection(kind) {
   document.querySelector("#export-note").textContent = "CSV descargado con la consulta filtrada y su Procedencia.";
 }
 
-for (const district of [...new Set(barrios.map((barrio) => barrio.district))]) {
-  const group = document.createElement("optgroup");
-  group.label = district;
-  barrios.filter((barrio) => barrio.district === district).forEach((barrio) => {
-    const option = new Option(barrio.name, barrio.id);
-    group.append(option);
-  });
-  select.append(group);
-}
-
 function render(id, isRemembered = false) {
   const barrio = barrios.find((item) => item.id === id);
   if (!barrio) return;
-  select.value = barrio.id;
   document.querySelector("#selected-name").textContent = barrio.name;
   document.querySelector("#selected-district").textContent = barrio.district;
   document.querySelector("#geometry-version").textContent = `Geometría ${barrio.geometryVersion}`;
@@ -852,10 +845,11 @@ function afterSheetSettles(callback) {
   setTimeout(finish, SHEET_SETTLE_TIMEOUT_MS);
 }
 
-// Vía común a las tres formas de elegir barrio: polígono, selector y ubicación.
+// Vía común a las tres formas de elegir barrio: polígono, buscador y ubicación.
 function selectBarrio(id) {
   const sheetBefore = panel.dataset.sheet;
   store.write(id);
+  showSelectedInSearch();
   render(id);
   highlightBarrio(id);
   revealPanel();
@@ -867,7 +861,7 @@ function selectBarrio(id) {
   else frame();
 }
 
-// Elegir a mano (polígono o selector) descarta una ubicación pedida o mostrada.
+// Elegir a mano (polígono o buscador) descarta una ubicación pedida o mostrada.
 function chooseBarrio(id) {
   locationRequestId += 1;
   document.querySelector("#locate").disabled = false;
@@ -875,8 +869,96 @@ function chooseBarrio(id) {
   selectBarrio(id);
 }
 
-select.addEventListener("change", () => {
-  if (select.value) chooseBarrio(select.value);
+// Buscador: combobox ARIA con lista de sugerencias (patrón "list autocomplete" de WAI-ARIA APG).
+let searchResults = [];
+let activeResult = -1;
+
+function showSelectedInSearch() {
+  searchInput.value = barrios.find((barrio) => barrio.id === store.read())?.name ?? "";
+}
+
+function closeSearchResults() {
+  searchResults = [];
+  activeResult = -1;
+  searchList.hidden = true;
+  searchList.replaceChildren();
+  searchInput.setAttribute("aria-expanded", "false");
+  searchInput.removeAttribute("aria-activedescendant");
+  searchStatus.textContent = "";
+}
+
+function showSearchResults() {
+  const text = searchInput.value.trim();
+  searchResults = searchBarrios(barrios, text);
+  activeResult = -1;
+  searchInput.removeAttribute("aria-activedescendant");
+  searchList.replaceChildren(...searchResults.map((barrio, index) => {
+    const option = document.createElement("li");
+    option.id = `barrio-option-${barrio.id}`;
+    option.className = "barrio-option";
+    option.setAttribute("role", "option");
+    option.setAttribute("aria-selected", "false");
+    const name = document.createElement("span");
+    name.className = "barrio-option-name";
+    name.textContent = barrio.name;
+    const district = document.createElement("span");
+    district.className = "barrio-option-district";
+    district.textContent = barrio.district;
+    option.append(name, district);
+    // Sin esto, pulsar una opción quitaría el foco al buscador y cerraría la lista antes del clic.
+    option.addEventListener("pointerdown", (event) => event.preventDefault());
+    option.addEventListener("click", () => chooseSearchResult(index));
+    return option;
+  }));
+  searchList.hidden = searchResults.length === 0;
+  searchInput.setAttribute("aria-expanded", String(searchResults.length > 0));
+  const status = describeSearchResults(text, searchResults.length);
+  // El recuento solo lo oye el lector de pantalla; la falta de resultados se ve.
+  searchStatus.classList.toggle("visually-hidden", !status?.empty);
+  searchStatus.textContent = status ? t(status.key, status.values) : "";
+}
+
+function setActiveResult(index) {
+  activeResult = index;
+  [...searchList.children].forEach((option, position) => {
+    const active = position === index;
+    option.setAttribute("aria-selected", String(active));
+    option.classList.toggle("active", active);
+    if (active) {
+      searchInput.setAttribute("aria-activedescendant", option.id);
+      option.scrollIntoView({ block: "nearest" });
+    }
+  });
+}
+
+function chooseSearchResult(index) {
+  const barrio = searchResults[index];
+  if (!barrio) return;
+  closeSearchResults();
+  chooseBarrio(barrio.id);
+}
+
+searchInput.addEventListener("input", showSearchResults);
+searchInput.addEventListener("focus", revealPanel);
+// Al salir sin elegir, el buscador vuelve a mostrar el barrio seleccionado (o queda vacío).
+searchInput.addEventListener("blur", () => {
+  closeSearchResults();
+  showSelectedInSearch();
+});
+searchInput.addEventListener("keydown", (event) => {
+  const open = !searchList.hidden;
+  if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    if (!open) showSearchResults();
+    if (searchResults.length) setActiveResult(moveActiveResult(activeResult, searchResults.length, event.key === "ArrowDown" ? 1 : -1));
+  } else if (event.key === "Enter" && open) {
+    event.preventDefault();
+    chooseSearchResult(activeResult === -1 ? 0 : activeResult);
+  } else if (event.key === "Escape") {
+    event.preventDefault();
+    if (!open) searchInput.value = "";
+    closeSearchResults();
+  }
 });
 
 function rememberLayer(layer, active) {
@@ -923,7 +1005,7 @@ document.querySelector("#works-toggle").addEventListener("change", async (event)
 function renderLocationCopy() {
   const note = document.querySelector("#location-note");
   note.textContent = locationCopy
-    ? t(locationCopy.key).replace("{name}", locationCopy.name ?? "")
+    ? t(locationCopy.key, { name: locationCopy.name ?? "" })
     : t("location.note");
   document.querySelector(".map-footnote").textContent = mapCenteredOnDevice ? t("location.footnote") : t("map.footnote");
 }
@@ -971,7 +1053,7 @@ document.querySelector("#locate").addEventListener("click", async () => {
 
 document.querySelector("#alert-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const barrioId = store.read() ?? select.value;
+  const barrioId = store.read();
   const note = document.querySelector("#alert-note");
   if (!barrioId) {
     note.textContent = "Selecciona un Barrio antes de crear la Alerta.";
@@ -1089,6 +1171,7 @@ setSheet(panel.dataset.sheet);
 measureViewport();
 const previous = store.read();
 if (previous) {
+  showSelectedInSearch();
   render(previous, true);
   loadAllLayers();
 }

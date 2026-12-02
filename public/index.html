@@ -30,8 +30,10 @@
 
       <div class="panel-body">
         <div class="barrio-picker">
-          <label for="barrio" data-i18n="query.label">Barrio</label>
-          <select id="barrio"><option value="" data-i18n="query.placeholder">Selecciona un barrio...</option></select>
+          <label id="barrio-search-label" for="barrio-search" data-i18n="query.label">Barrio</label>
+          <input id="barrio-search" class="barrio-search" type="text" role="combobox" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-autocomplete="list" aria-expanded="false" aria-controls="barrio-options" placeholder="Busca un barrio o distrito" data-i18n-attr="placeholder:query.placeholder">
+          <ul id="barrio-options" class="barrio-options" role="listbox" aria-labelledby="barrio-search-label" hidden></ul>
+          <p id="barrio-search-status" class="barrio-search-status" role="status"></p>
           <p id="remembered" class="hint" aria-live="polite"></p>
         </div>
 
