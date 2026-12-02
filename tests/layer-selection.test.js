@@ -17,8 +17,17 @@ function openStore(initial) {
   return { storage, store: createLayerSelectionStore(storage, "layers") };
 }
 
+// Cada Capa se activa con un chip: un botón con aria-pressed.
+function chip() {
+  const attributes = new Map([["aria-pressed", "true"]]);
+  return {
+    setAttribute: (name, value) => attributes.set(name, String(value)),
+    get pressed() { return attributes.get("aria-pressed") === "true"; }
+  };
+}
+
 function pageWithEveryLayerChecked() {
-  const toggles = Object.fromEntries(LAYERS.map((layer) => [layer, { checked: true }]));
+  const toggles = Object.fromEntries(LAYERS.map((layer) => [layer, chip()]));
   return {
     toggles,
     querySelector(selector) {
@@ -33,7 +42,7 @@ test("la primera visita no activa ninguna Capa", () => {
   const page = pageWithEveryLayerChecked();
 
   assert.deepEqual(applyStoredLayerSelection(page, store), []);
-  for (const layer of LAYERS) assert.equal(page.toggles[layer].checked, false);
+  for (const layer of LAYERS) assert.equal(page.toggles[layer].pressed, false);
 });
 
 test("cada Capa se activa y desactiva de forma independiente y la selección se conserva", () => {
@@ -49,10 +58,10 @@ test("cada Capa se activa y desactiva de forma independiente y la selección se 
 
   const page = pageWithEveryLayerChecked();
   assert.deepEqual(applyStoredLayerSelection(page, createLayerSelectionStore(storage, "layers")), ["bicing"]);
-  assert.equal(page.toggles.bicing.checked, true);
-  assert.equal(page.toggles.air.checked, false);
-  assert.equal(page.toggles.traffic.checked, false);
-  assert.equal(page.toggles.works.checked, false);
+  assert.equal(page.toggles.bicing.pressed, true);
+  assert.equal(page.toggles.air.pressed, false);
+  assert.equal(page.toggles.traffic.pressed, false);
+  assert.equal(page.toggles.works.pressed, false);
 });
 
 test("una selección inválida o corrupta vuelve a ninguna Capa activa", () => {
@@ -70,7 +79,7 @@ test("una selección inválida o corrupta vuelve a ninguna Capa activa", () => {
     const page = pageWithEveryLayerChecked();
 
     assert.deepEqual(applyStoredLayerSelection(page, store), []);
-    for (const layer of LAYERS) assert.equal(page.toggles[layer].checked, false);
+    for (const layer of LAYERS) assert.equal(page.toggles[layer].pressed, false);
     assert.deepEqual(createLayerSelectionStore(storage, "layers").read(), []);
 
     const recovered = createLayerSelectionStore(storage, "layers");

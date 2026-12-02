@@ -1,7 +1,7 @@
 import { barrios } from "./fixtures/barrios.js";
 import { observationsFromAirFeed } from "./air-quality.js";
 
-export { ICQA_TABLE_VERSION, AIR_CALCULATED_PROVENANCE, describeAirCategory, airReadingActivatesBadAlert } from "./air-quality.js";
+export { ICQA_TABLE_VERSION, AIR_CALCULATED_PROVENANCE, AIR_CATEGORY_IDS, describeAirCategory, officialAirCategory, airReadingActivatesBadAlert } from "./air-quality.js";
 
 export const DATA_STATUS = Object.freeze({
   AVAILABLE: "available",

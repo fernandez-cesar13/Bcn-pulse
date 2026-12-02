@@ -1,9 +1,10 @@
 import { barrios } from "../src/fixtures/barrios.js";
-import { createMapProjection, fitBounds, geometryBounds, interpolateView, ringsFor, isTap, labelAnchor, labelLevel, panBy, screenToMap, viewBoxFor, zoomAt, zoomLimits } from "../src/map-view.js";
+import { createMapProjection, fitBounds, geometryBounds, interpolateView, ringsFor, isTap, labelAnchor, labelLevel, mapToScreen, panBy, screenToMap, viewBoxFor, zoomAt, zoomLimits } from "../src/map-view.js";
+import { clusterCellSize, clusterMarkers, worstAirCategory } from "../src/marker-clusters.js";
 import { deviceLocationBounds, requestApproximateLocation } from "../src/location.js";
-import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, buildChartImage, renderHistoryChart, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio, findBarrioAt } from "../src/domain.js";
+import { createSelectionStore, createPublicDataSeam, AIR_CATEGORY_IDS, DATA_STATUS, TRAFFIC_STATES, describeDataStatus, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, buildChartImage, renderHistoryChart, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio, findBarrioAt } from "../src/domain.js";
 import { createLanguageStore, translate } from "../src/i18n.js";
-import { applyStoredLayerSelection, createLayerSelectionStore } from "../src/layer-selection.js";
+import { DATA_LAYERS, applyStoredLayerSelection, createLayerSelectionStore } from "../src/layer-selection.js";
 import { SHEET_STATES, dragSheetHeight, lowerSheet, raiseSheet, settleSheet } from "../src/bottom-sheet.js";
 import { describeSearchResults, moveActiveResult, searchBarrios } from "../src/barrio-search.js";
 
@@ -37,6 +38,8 @@ languageSelect.addEventListener("change", () => {
   layers = [[t("layer.bicing"), "bicing"], [t("layer.air"), "air"], [t("layer.traffic"), "traffic"], [t("layer.works"), "works"]];
   historyNames = { bicing: t("layer.bicing"), air: t("layer.air"), traffic: t("layer.traffic"), works: t("layer.works") };
   if (store.read()) render(store.read());
+  renderLegend();
+  renderMapLayers();
   if (!searchList.hidden || searchStatus.textContent) showSearchResults();
 });
 const searchInput = document.querySelector("#barrio-search");
@@ -189,10 +192,8 @@ function render(id, isRemembered = false) {
        card.querySelector("small").textContent = displayResult.observations.length
          ? `${displayResult.observations.length} ${layer === "traffic" ? "Tramo(s)" : layer === "works" ? "obra(s)" : "estación(es)"} · ${displayResult.publishedAt ?? "sin hora publicada"} · ${displayResult.source ?? "Fuente canónica no publicada"}`
          : "No hay observaciones para mostrar.";
-      if (layer === "bicing") renderBicingMarkers(result, displayResult);
-      if (layer === "air") renderAirMarkers(displayResult);
-       if (layer === "traffic") renderTraffic(displayResult);
-       if (layer === "works") renderWorks(displayResult);
+      DETAIL_RENDERERS[layer](displayResult);
+      renderMapLayer(layer);
        renderSummaryCards(barrio);
      });
      return card;
@@ -356,12 +357,13 @@ function publishedLabel(value) {
   return value === null || value === undefined || value === "" ? "hora no disponible" : value;
 }
 
-function renderWorks(selectedResult) {
-  const container = document.querySelector("#works-markers");
+// ---------- Capas: listas del panel para el barrio elegido ----------
+const isLayerActive = (layer) => document.querySelector(`#${layer}-toggle`).getAttribute("aria-pressed") === "true";
+
+function renderWorksDetails(selectedResult) {
   const details = document.querySelector("#works-details");
-  container.replaceChildren();
   details.replaceChildren();
-  details.hidden = !document.querySelector("#works-toggle").checked || !selectedResult?.observations?.length;
+  details.hidden = !isLayerActive("works") || !selectedResult?.observations?.length;
   if (details.hidden) return;
   selectedResult.observations.forEach((work) => {
     const item = document.createElement("article");
@@ -369,14 +371,6 @@ function renderWorks(selectedResult) {
     const impact = work.impacts.length ? work.impacts.join(" y ") : "No publicado";
     item.innerHTML = `<strong>${published(work.location)}</strong><span>${published(work.description)}</span><span>Inicio: ${published(work.startDate)} · Fin: ${published(work.endDate)}</span><span>Afectación: ${impact}</span><small>${work.isNew ? "Obra nueva · " : ""}${selectedResult.status === DATA_STATUS.STALE ? "⚠ Dato desactualizado · " : ""}${published(work.publishedAt ?? selectedResult.publishedAt)} · ${published(selectedResult.source)}</small>`;
     details.append(item);
-    if (work.latitude === null || work.longitude === null) return;
-    const marker = document.createElement("button");
-    marker.className = "work-marker";
-    placeOnMap(marker, [work.longitude, work.latitude]);
-    marker.textContent = work.isNew ? "N" : "•";
-    marker.title = `${published(work.location)}: ${published(work.description)}`;
-    marker.setAttribute("aria-label", marker.title);
-    container.append(marker);
   });
 }
 
@@ -391,12 +385,10 @@ function formatAirValues(values) {
   }).join(" · ");
 }
 
-function renderAirMarkers(selectedResult) {
-  const container = document.querySelector("#air-markers");
+function renderAirDetails(selectedResult) {
   const details = document.querySelector("#air-details");
-  container.replaceChildren();
   details.replaceChildren();
-  details.hidden = !document.querySelector("#air-toggle").checked || !selectedResult?.observations?.length;
+  details.hidden = !isLayerActive("air") || !selectedResult?.observations?.length;
   if (details.hidden) return;
   selectedResult.observations.forEach((station) => {
     const presentation = describeAirCategory(station.category, language);
@@ -426,40 +418,19 @@ function renderAirMarkers(selectedResult) {
     meta.textContent = `${selectedResult.status === DATA_STATUS.STALE ? "⚠ Dato desactualizado · " : ""}${station.observedAt ?? selectedResult.publishedAt ?? "sin hora publicada"} · ${selectedResult.source ?? "Fuente canónica no publicada"}${extra ? ` · ${extra}` : ""}`;
     item.append(name, categoryLine, values, meta);
     details.append(item);
-    const marker = document.createElement("button");
-    marker.type = "button";
-    marker.className = `air-marker air-${presentation.id ?? "unknown"}`;
-    placeOnMap(marker, [station.longitude, station.latitude]);
-    marker.textContent = presentation.icon;
-    const accessible = `${station.name}: ${presentation.text}${station.isReference ? ` · zona de referencia, a ${formatDistance(station.distanceKm)}` : ""}`;
-    marker.title = accessible;
-    marker.setAttribute("aria-label", accessible);
-    container.append(marker);
   });
 }
 
-function renderTraffic(selectedResult) {
-  const svg = document.querySelector("#traffic-segments");
+function renderTrafficDetails(selectedResult) {
   const details = document.querySelector("#traffic-details");
-  svg.replaceChildren();
   details.replaceChildren();
-  details.hidden = !document.querySelector("#traffic-toggle").checked || !selectedResult?.observations?.length;
+  details.hidden = !isLayerActive("traffic") || !selectedResult?.observations?.length;
   if (details.hidden) return;
   selectedResult.observations.forEach((tramo) => {
     const item = document.createElement("article");
     item.className = `traffic-tramo traffic-${tramo.state}`;
     item.innerHTML = `<strong>${tramo.name}</strong><span>Estado: ${tramo.state}</span><small>${selectedResult.status === DATA_STATUS.STALE ? "⚠ Dato desactualizado · " : ""}${selectedResult.publishedAt ?? "sin hora publicada"} · ${selectedResult.source ?? "Fuente canónica no publicada"}</small>`;
     details.append(item);
-    const coordinates = tramo.geometry?.type === "LineString" ? tramo.geometry.coordinates : [];
-    if (coordinates.length < 2) return;
-    const line = document.createElementNS("http://www.w3.org/2000/svg", "polyline");
-    line.setAttribute("points", coordinates.map((coordinate) => {
-      const position = mapProjection.project(coordinate);
-      return `${position.x},${position.y}`;
-    }).join(" "));
-    line.setAttribute("class", `traffic-line traffic-${tramo.state}`);
-    line.setAttribute("aria-label", `${tramo.name}: ${tramo.state}`);
-    svg.append(line);
   });
 }
 
@@ -472,6 +443,7 @@ async function refreshAir() {
   }
   const selected = store.read();
   if (selected) render(selected);
+  renderMapLayer("air");
 }
 
 async function refreshTraffic() {
@@ -482,8 +454,8 @@ async function refreshTraffic() {
     if (!trafficResult) trafficResult = { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null };
   }
   const selected = store.read();
-  const barrio = selected && barrios.find((item) => item.id === selected);
-  renderTraffic(barrio ? filterTrafficObservationsByBarrio(trafficResult, barrio) : trafficResult);
+  if (selected) render(selected);
+  renderMapLayer("traffic");
 }
 
 async function refreshWorks() {
@@ -495,14 +467,13 @@ async function refreshWorks() {
   }
   const selected = store.read();
   if (selected) render(selected);
+  renderMapLayer("works");
 }
 
-function renderBicingMarkers(result, selectedResult = result) {
-  const container = document.querySelector("#bicing-markers");
+function renderBicingDetails(selectedResult) {
   const details = document.querySelector("#bicing-details");
-  container.replaceChildren();
   details.replaceChildren();
-  details.hidden = !document.querySelector("#bicing-toggle").checked || !selectedResult?.observations?.length;
+  details.hidden = !isLayerActive("bicing") || !selectedResult?.observations?.length;
   if (details.hidden) return;
   selectedResult.observations.forEach((station) => {
     const item = document.createElement("article");
@@ -510,29 +481,258 @@ function renderBicingMarkers(result, selectedResult = result) {
     item.innerHTML = `<strong>${station.name}</strong><span>${station.mechanicalBikes} mecánicas · ${station.electricBikes} eléctricas · ${station.docksAvailable} anclajes</span><small>${selectedResult.publishedAt ?? "sin hora publicada"} · ${selectedResult.source ?? "Fuente canónica no publicada"}</small>`;
     details.append(item);
   });
-  const groups = new Map();
-  result.observations.forEach((station) => {
-    const position = percentOnMap([station.longitude, station.latitude]);
-    const left = Math.round(position.left);
-    const top = Math.round(position.top);
-    const key = `${left},${top}`;
-    groups.set(key, [...(groups.get(key) ?? []), station]);
+}
+
+const DETAIL_RENDERERS = { bicing: renderBicingDetails, air: renderAirDetails, traffic: renderTrafficDetails, works: renderWorksDetails };
+const LAYER_FILTERS = { bicing: filterBicingObservationsByBarrio, air: filterAirObservationsByBarrio, traffic: filterTrafficObservationsByBarrio, works: filterWorksObservationsByBarrio };
+
+// ---------- Capas en el mapa: toda la Capa, agrupada; lo de fuera del barrio elegido, atenuado ----------
+// La agrupación está en src/marker-clusters.js; aquí solo se dibuja.
+const POINT_LAYERS = ["works", "air", "bicing"];
+const CLUSTER_ZOOM_FACTOR = 2.5;
+// Capa → { result, cacheKey, items, elements }: los botones visibles por clave de grupo. Mientras no
+// cambien los datos, el escalón de zoom, el barrio ni el idioma, desplazar solo añade o quita botones.
+const markerLayers = new Map();
+const markerGroups = new WeakMap();
+
+const coordinate = (value) => (value === null || value === undefined || value === "" ? NaN : Number(value));
+
+function locatedItems(result) {
+  return (result?.observations ?? []).flatMap((observation) => {
+    const longitude = coordinate(observation.longitude);
+    const latitude = coordinate(observation.latitude);
+    if (!Number.isFinite(longitude) || !Number.isFinite(latitude)) return [];
+    return [{ ...mapProjection.project([longitude, latitude]), observation }];
   });
-  groups.forEach((stations, key) => {
-    const [left, top] = key.split(",");
-    const marker = document.createElement("button");
-    marker.className = "bicing-marker";
-    marker.style.left = `${left}%`;
-    marker.style.top = `${top}%`;
-    const details = stations.map((station) => `${station.name}: ${station.mechanicalBikes} mecánicas · ${station.electricBikes} eléctricas · ${station.docksAvailable} anclajes · ${bicingResult.publishedAt ?? "sin hora publicada"} · ${bicingResult.source ?? "Fuente canónica no publicada"}`).join("\n");
-    marker.title = stations.length > 1 ? `${stations.length} estaciones Bicing\n${details}` : details;
-    marker.setAttribute("aria-label", marker.title);
-    marker.textContent = stations.length > 1 ? stations.length : "🚲";
-    marker.addEventListener("click", () => {
-      marker.title = details;
-    });
-    container.append(marker);
+}
+
+const selectedMapBarrio = () => barrios.find((barrio) => barrio.id === selectedBarrioId) ?? null;
+const inBarrio = (observation, barrio) => findBarrioAt({ longitude: coordinate(observation.longitude), latitude: coordinate(observation.latitude) }, [barrio]) !== null;
+
+function markerSpan(className, text = "") {
+  const span = document.createElement("span");
+  span.className = className;
+  span.setAttribute("aria-hidden", "true");
+  span.textContent = text;
+  return span;
+}
+
+function markerButton(className, group, label, barrio) {
+  const outside = barrio && !group.items.some(({ observation }) => inBarrio(observation, barrio));
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `map-marker ${className}${outside ? " is-outside" : ""}`;
+  button.style.left = `${group.x / mapProjection.width * 100}%`;
+  button.style.top = `${group.y / mapProjection.height * 100}%`;
+  const accessible = outside ? `${label} (${t("marker.outside")})` : label;
+  button.setAttribute("aria-label", accessible);
+  button.title = accessible;
+  button.append(markerSpan("marker-shape"));
+  markerGroups.set(button, group);
+  return button;
+}
+
+// Un marcador individual muestra su información como hasta ahora (title y aria-label);
+// la ficha en el panel llega con el ticket 06.
+function singleMarker(layer, group, result, barrio) {
+  const { observation } = group.items[0];
+  if (layer === "bicing") {
+    const bikes = [observation.mechanicalBikes, observation.electricBikes].every(Number.isFinite)
+      ? observation.mechanicalBikes + observation.electricBikes
+      : "?";
+    const label = `${observation.name}: ${observation.mechanicalBikes} mecánicas · ${observation.electricBikes} eléctricas · ${observation.docksAvailable} anclajes · ${result.publishedAt ?? "sin hora publicada"} · ${result.source ?? "Fuente canónica no publicada"}`;
+    const button = markerButton("marker-bicing", group, label, barrio);
+    button.append(markerSpan("marker-text", bikes));
+    return button;
+  }
+  if (layer === "air") {
+    const presentation = describeAirCategory(observation.category, language);
+    // Si el barrio no tiene estación, la más cercana es su zona de referencia (como en el panel).
+    const reference = barrio && filterAirObservationsByBarrio(result, barrio).observations.find((station) => station.isReference);
+    const isReference = reference && (reference.stationId ?? reference.name) === (observation.stationId ?? observation.name);
+    const label = `${observation.name}: ${presentation.text}${isReference ? ` · zona de referencia, a ${formatDistance(reference.distanceKm)}` : ""}`;
+    const button = markerButton(`marker-air air-${presentation.id ?? "unknown"}`, group, label, barrio);
+    button.append(markerSpan("marker-text", presentation.icon));
+    return button;
+  }
+  const label = `${published(observation.location)}: ${published(observation.description)}${observation.isNew ? ` · ${t("legend.worksNew")}` : ""}`;
+  const button = markerButton("marker-works", group, label, barrio);
+  button.append(markerSpan("marker-text", observation.isNew ? "N" : "!"));
+  return button;
+}
+
+// Un grupo: círculo blanco con anillo del color de la Capa y el número de elementos.
+// El de aire añade la peor categoría publicada de sus estaciones, nunca una media.
+function clusterMarker(layer, group, barrio) {
+  const count = group.items.length;
+  let label = t(`cluster.${layer}`, { count });
+  let worst = null;
+  if (layer === "air") {
+    worst = worstAirCategory(group.items.map(({ observation }) => observation.category));
+    label = worst
+      ? t("cluster.air", { count, worst: describeAirCategory(worst, language).text })
+      : t("cluster.airUnclassified", { count });
+  }
+  const button = markerButton(`marker-cluster marker-${layer}`, group, label, barrio);
+  button.style.setProperty("--size", `${Math.min(48, 30 + Math.sqrt(count) * 2.5)}px`);
+  button.append(markerSpan("marker-text", count));
+  if (worst) button.append(markerSpan(`marker-worst air-${worst}`, describeAirCategory(worst, language).icon));
+  button.addEventListener("click", () => zoomToGroup(layer, group, document.activeElement === button));
+  return button;
+}
+
+// Acerca el mapa sobre el grupo y lo lleva al centro de la parte visible. Si el grupo tenía el foco,
+// lo pasa al marcador que ahora contiene su primer elemento.
+function zoomToGroup(layer, group, hadFocus) {
+  const at = mapToScreen(view, group);
+  const center = freeCenter();
+  const zoomed = zoomAt(view, CLUSTER_ZOOM_FACTOR, at, currentLimits());
+  animateTo(panBy(zoomed, center.x - at.x, center.y - at.y), FRAME_DURATION_MS, () => {
+    if (!hadFocus) return;
+    const first = group.items[0];
+    const elements = markerLayers.get(layer)?.elements.values() ?? [];
+    for (const element of elements) {
+      if (markerGroups.get(element)?.items.includes(first)) {
+        element.focus();
+        return;
+      }
+    }
   });
+}
+
+function renderPointLayer(layer) {
+  const container = document.querySelector(`#${layer}-markers`);
+  const result = resultFor(layer);
+  if (!view || !isLayerActive(layer) || !result) {
+    container.replaceChildren();
+    markerLayers.delete(layer);
+    return;
+  }
+  const cacheKey = `${clusterCellSize(view.scale)}|${selectedBarrioId}|${language}`;
+  let state = markerLayers.get(layer);
+  if (state?.result !== result || state.cacheKey !== cacheKey) {
+    container.replaceChildren();
+    state = { result, cacheKey, items: state?.result === result ? state.items : locatedItems(result), elements: new Map() };
+    markerLayers.set(layer, state);
+  }
+  const barrio = selectedMapBarrio();
+  const groups = clusterMarkers(state.items, { view, viewport });
+  const visible = new Set(groups.map(({ key }) => key));
+  for (const [key, element] of state.elements) {
+    if (visible.has(key)) continue;
+    element.remove();
+    state.elements.delete(key);
+  }
+  for (const group of groups) {
+    if (state.elements.has(group.key)) continue;
+    const element = group.items.length === 1 ? singleMarker(layer, group, result, barrio) : clusterMarker(layer, group, barrio);
+    state.elements.set(group.key, element);
+    container.append(element);
+  }
+}
+
+function renderPointLayers() {
+  POINT_LAYERS.forEach(renderPointLayer);
+}
+
+// Tramos: una línea por Tramo con un trazo distinto por estado; se enfocan y tienen aria-label.
+function renderTrafficLines() {
+  const svg = document.querySelector("#traffic-segments");
+  svg.replaceChildren();
+  if (!isLayerActive("traffic") || !trafficResult?.observations?.length) return;
+  const barrio = selectedMapBarrio();
+  const inside = barrio ? new Set(filterTrafficObservationsByBarrio(trafficResult, barrio).observations) : null;
+  for (const tramo of trafficResult.observations) {
+    const geometry = tramo.geometry;
+    const lines = geometry?.type === "LineString" ? [geometry.coordinates] : geometry?.type === "MultiLineString" ? geometry.coordinates : [];
+    const path = lines.filter((line) => line.length >= 2).map((line) => `M${line.map((point) => {
+      const position = mapProjection.project(point);
+      return `${position.x.toFixed(1)},${position.y.toFixed(1)}`;
+    }).join("L")}`).join("");
+    if (!path) continue;
+    const outside = inside && !inside.has(tramo);
+    const label = `${tramo.name}: ${t(`traffic.${tramo.state}`)}${outside ? ` (${t("marker.outside")})` : ""}`;
+    const group = document.createElementNS(SVG_NS, "g");
+    group.setAttribute("class", `traffic-tramo-line traffic-${tramo.state}${outside ? " is-outside" : ""}`);
+    group.setAttribute("tabindex", "0");
+    // Sin acción todavía: la ficha del Tramo llega con el ticket 06.
+    group.setAttribute("role", "img");
+    group.setAttribute("aria-label", label);
+    const title = document.createElementNS(SVG_NS, "title");
+    title.textContent = label;
+    const line = document.createElementNS(SVG_NS, "path");
+    line.setAttribute("class", `traffic-line traffic-${tramo.state}`);
+    line.setAttribute("d", path);
+    const hit = document.createElementNS(SVG_NS, "path");
+    hit.setAttribute("class", "traffic-hit");
+    hit.setAttribute("d", path);
+    group.append(title, line, hit);
+    svg.append(group);
+  }
+}
+
+function renderMapLayer(layer) {
+  if (layer === "traffic") renderTrafficLines();
+  else renderPointLayer(layer);
+}
+
+function renderMapLayers() {
+  DATA_LAYERS.forEach(renderMapLayer);
+}
+
+// Leyenda de las Capas activas de aire, tráfico y obras: en el mapa en escritorio y en el panel en móvil.
+function legendSection(title, entries) {
+  const section = document.createElement("div");
+  section.className = "legend-section";
+  const heading = document.createElement("h3");
+  heading.textContent = title;
+  const list = document.createElement("ul");
+  list.className = "legend-items";
+  list.append(...entries.map(([swatch, text]) => {
+    const item = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = text;
+    item.append(swatch, label);
+    return item;
+  }));
+  section.append(heading, list);
+  return section;
+}
+
+function trafficSwatch(state) {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("class", "legend-line");
+  svg.setAttribute("viewBox", "0 0 32 8");
+  svg.setAttribute("aria-hidden", "true");
+  const line = document.createElementNS(SVG_NS, "line");
+  line.setAttribute("class", `traffic-line traffic-${state}`);
+  for (const [name, value] of Object.entries({ x1: 3, y1: 4, x2: 29, y2: 4 })) line.setAttribute(name, value);
+  svg.append(line);
+  return svg;
+}
+
+function legendSections() {
+  const sections = [];
+  if (isLayerActive("air")) {
+    sections.push(legendSection(t("legend.air"), AIR_CATEGORY_IDS.map((id) => {
+      const presentation = describeAirCategory(id, language);
+      return [markerSpan(`legend-air air-${id}`, presentation.icon), presentation.name];
+    })));
+  }
+  if (isLayerActive("traffic")) {
+    sections.push(legendSection(t("legend.traffic"), TRAFFIC_STATES.map((state) => [trafficSwatch(state), t(`traffic.${state}`)])));
+  }
+  if (isLayerActive("works")) {
+    sections.push(legendSection(t("legend.works"), [
+      [markerSpan("legend-works", "!"), t("legend.worksActive")],
+      [markerSpan("legend-works", "N"), t("legend.worksNew")]
+    ]));
+  }
+  return sections;
+}
+
+function renderLegend() {
+  for (const id of ["#map-legend", "#panel-legend"]) document.querySelector(id).replaceChildren(...legendSections());
 }
 
 async function refreshBicing() {
@@ -544,7 +744,7 @@ async function refreshBicing() {
   }
   const selected = store.read();
   if (selected) render(selected);
-  renderBicingMarkers(bicingResult, selected ? filterBicingObservationsByBarrio(bicingResult, barrios.find((barrio) => barrio.id === selected)) : bicingResult);
+  renderMapLayer("bicing");
 }
 
 async function loadAllLayers() {
@@ -672,12 +872,14 @@ function setView(next) {
   mapWorld.style.height = `${mapProjection.height / view.scale}px`;
   mapWorld.style.transform = `translate(${-view.x / view.scale}px, ${-view.y / view.scale}px)`;
   if (shownLabels !== `${labelLevel(view, baseCityView)}|${selectedBarrioId}`) renderMapLabels();
+  renderPointLayers();
 }
 
-function animateTo(target, duration = FRAME_DURATION_MS) {
+function animateTo(target, duration = FRAME_DURATION_MS, onDone = () => {}) {
   cancelAnimationFrame(viewAnimation);
   if (reducedMotion.matches || !view) {
     setView(target);
+    onDone();
     return;
   }
   const from = view;
@@ -687,6 +889,7 @@ function animateTo(target, duration = FRAME_DURATION_MS) {
     const eased = 1 - (1 - progress) ** 3;
     setView(progress === 1 ? target : interpolateView(from, target, eased, viewport));
     if (progress < 1) viewAnimation = requestAnimationFrame(step);
+    else onDone();
   };
   viewAnimation = requestAnimationFrame(step);
 }
@@ -826,7 +1029,10 @@ function highlightBarrio(id) {
     // Al final del SVG, para que los bordes blancos de los vecinos no tapen el suyo.
     shape.path.parentNode.append(shape.path);
   }
-  if (view) renderMapLabels();
+  if (view) {
+    renderMapLabels();
+    renderMapLayers();
+  }
 }
 
 // En móvil, elegir un barrio puede subir la hoja: se encuadra cuando la hoja ya tiene su altura final.
@@ -966,41 +1172,31 @@ function rememberLayer(layer, active) {
   else layerSelection.deactivate(layer);
 }
 
-document.querySelector("#bicing-toggle").addEventListener("change", async (event) => {
-  rememberLayer("bicing", event.target.checked);
-  if (event.target.checked && !bicingResult) await refreshBicing();
-  const selected = store.read();
-  renderBicingMarkers(bicingResult, selected ? filterBicingObservationsByBarrio(bicingResult, barrios.find((barrio) => barrio.id === selected)) : bicingResult);
-  if (event.target.checked && !bicingTimer) bicingTimer = setInterval(refreshBicing, BICING_REFRESH_INTERVAL_MS);
-  if (!event.target.checked && bicingTimer) {
+// Chips de Capa: botones con aria-pressed; la selección se guarda en este dispositivo.
+const LAYER_REFRESHERS = { bicing: refreshBicing, air: refreshAir, traffic: refreshTraffic, works: refreshWorks };
+
+async function setLayerActive(layer, active) {
+  document.querySelector(`#${layer}-toggle`).setAttribute("aria-pressed", String(active));
+  rememberLayer(layer, active);
+  renderLegend();
+  renderMapLayer(layer);
+  if (active && !resultFor(layer)) await LAYER_REFRESHERS[layer]();
+  // Se vuelve a leer el chip: pudo desactivarse mientras llegaban los datos.
+  const stillActive = isLayerActive(layer);
+  if (layer === "bicing" && stillActive && !bicingTimer) bicingTimer = setInterval(refreshBicing, BICING_REFRESH_INTERVAL_MS);
+  if (layer === "bicing" && !stillActive && bicingTimer) {
     clearInterval(bicingTimer);
     bicingTimer = null;
   }
-});
+  const barrio = barrios.find((item) => item.id === store.read());
+  const result = resultFor(layer);
+  DETAIL_RENDERERS[layer](barrio && result ? LAYER_FILTERS[layer](result, barrio) : null);
+  renderMapLayer(layer);
+}
 
-document.querySelector("#air-toggle").addEventListener("change", async (event) => {
-  rememberLayer("air", event.target.checked);
-  if (event.target.checked && !airResult) await refreshAir();
-  const selected = store.read();
-  const barrio = selected && barrios.find((item) => item.id === selected);
-  renderAirMarkers(barrio ? filterAirObservationsByBarrio(airResult, barrio) : airResult);
-});
-
-document.querySelector("#traffic-toggle").addEventListener("change", async (event) => {
-  rememberLayer("traffic", event.target.checked);
-  if (event.target.checked && !trafficResult) await refreshTraffic();
-  const selected = store.read();
-  const barrio = selected && barrios.find((item) => item.id === selected);
-  renderTraffic(barrio ? filterTrafficObservationsByBarrio(trafficResult, barrio) : trafficResult);
-});
-
-document.querySelector("#works-toggle").addEventListener("change", async (event) => {
-  rememberLayer("works", event.target.checked);
-  if (event.target.checked && !worksResult) await refreshWorks();
-  const selected = store.read();
-  const barrio = selected && barrios.find((item) => item.id === selected);
-  renderWorks(barrio ? filterWorksObservationsByBarrio(worksResult, barrio) : worksResult);
-});
+for (const layer of DATA_LAYERS) {
+  document.querySelector(`#${layer}-toggle`).addEventListener("click", () => setLayerActive(layer, !isLayerActive(layer)));
+}
 
 function renderLocationCopy() {
   const note = document.querySelector("#location-note");
@@ -1181,6 +1377,5 @@ if (barrioShapes.has(previous)) {
 } else {
   setView(cityView());
 }
-for (const layer of restoredLayers) {
-  document.querySelector(`#${layer}-toggle`).dispatchEvent(new Event("change"));
-}
+renderLegend();
+for (const layer of restoredLayers) setLayerActive(layer, true);

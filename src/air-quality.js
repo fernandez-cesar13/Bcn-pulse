@@ -71,6 +71,15 @@ function categoryById(id) {
   return CATEGORIES.find((category) => category.id === id) ?? null;
 }
 
+// Categorías ICQA publicadas, de mejor a peor.
+export const AIR_CATEGORY_IDS = Object.freeze(CATEGORIES.map(({ id }) => id));
+
+// Categoría ICQA publicada con su orden oficial (1 = Bona), o null si no es una categoría publicada.
+export function officialAirCategory(category) {
+  const official = categoryById(String(category ?? "").trim().toLowerCase());
+  return official ? { id: official.id, rank: official.rank } : null;
+}
+
 function firstValue(record, names) {
   return names.map((name) => record?.[name]).find((value) => value !== undefined && value !== null && value !== "");
 }

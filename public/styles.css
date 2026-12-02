@@ -324,37 +324,6 @@ a { color: var(--accent); }
   font-weight: 700;
 }
 
-.layer-toggle {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-  min-height: var(--target);
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg);
-  cursor: pointer;
-}
-
-.layer-toggle input {
-  width: 20px;
-  height: 20px;
-  margin: 2px 0 0;
-  flex: none;
-  accent-color: var(--accent);
-}
-
-.layer-toggle strong,
-.layer-toggle small { display: block; }
-
-.layer-toggle strong { font-size: 15px; }
-
-.layer-toggle small {
-  margin-top: 2px;
-  font-size: 13px;
-  color: var(--muted);
-}
-
 .layer-details {
   max-height: 260px;
   overflow: auto;
@@ -797,10 +766,11 @@ a { color: var(--accent); }
   stroke-linejoin: round;
 }
 
+/* Debajo de la fila de chips. */
 .map-locate {
   position: absolute;
   z-index: 10;
-  top: 12px;
+  top: 68px;
   right: 12px;
   display: grid;
   justify-items: end;
@@ -862,58 +832,128 @@ a { color: var(--accent); }
 }
 
 /* ---------- Marcadores ---------- */
-.bicing-marker,
-.air-marker,
-.work-marker {
+/* Una forma por Capa: Bicing, círculo; aire, cuadrado redondeado; obras, rombo. Los grupos, círculo blanco
+   con anillo del color de la Capa. El botón es la zona de pulsación; la forma va dentro. */
+.map-marker {
+  --size: 28px;
+  --layer-color: var(--ink);
   position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--size);
+  height: var(--size);
+  padding: 0;
+  border: 0;
+  background: none;
   transform: translate(-50%, -50%);
   pointer-events: auto;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 4px;
-  border: 2px solid #fff;
-  color: #fff;
-  box-shadow: 0 2px 7px #1d252266;
-  font-size: 12px;
-  font-weight: 800;
+  font: inherit;
   cursor: pointer;
 }
 
-.bicing-marker {
+.map-marker > * { grid-area: 1 / 1; }
+
+.marker-shape {
+  width: 100%;
+  height: 100%;
+  border: 2px solid #fff;
+  background: var(--layer-color);
+  box-shadow: 0 2px 6px #1d252259;
+}
+
+.marker-text {
+  position: relative;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.marker-bicing { --layer-color: var(--bicing); }
+.marker-air { --layer-color: var(--air-unknown); }
+.marker-works { --layer-color: var(--works); }
+
+.marker-bicing .marker-shape { border-radius: 50%; }
+.marker-air .marker-shape { border-radius: var(--radius-small); }
+
+.marker-works .marker-shape {
+  width: 74%;
+  height: 74%;
+  border-radius: 3px;
+  transform: rotate(45deg);
+}
+
+.marker-air.air-bona { --layer-color: var(--air-bona); }
+.marker-air.air-raonablement-bona { --layer-color: var(--air-raonablement-bona); }
+.marker-air.air-regular { --layer-color: var(--air-regular); }
+.marker-air.air-regular .marker-text { color: var(--ink); }
+.marker-air.air-desfavorable { --layer-color: var(--air-desfavorable); }
+.marker-air.air-molt-desfavorable { --layer-color: var(--air-molt-desfavorable); }
+.marker-air.air-extremadament-desfavorable { --layer-color: var(--air-extremadament-desfavorable); }
+
+.marker-cluster.marker-air { --layer-color: #3a4743; }
+
+.marker-cluster .marker-shape {
+  border: 4px solid var(--layer-color);
   border-radius: 50%;
-  background: var(--bicing);
+  background: #fff;
+  transform: none;
+  width: 100%;
+  height: 100%;
 }
 
-.air-marker {
-  border-radius: var(--radius-small);
+.marker-cluster .marker-text {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+/* Peor categoría ICQA del grupo: una categoría publicada, con su número. */
+.marker-worst {
+  position: relative;
+  top: -50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border: 1.5px solid #fff;
+  border-radius: 5px;
   background: var(--air-unknown);
-}
-
-.work-marker {
-  border-radius: 4px;
-  background: var(--works);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
 }
 
 .air-bona .air-category-icon,
-.air-marker.air-bona { background: var(--air-bona); }
-
+.marker-worst.air-bona,
+.legend-air.air-bona { background: var(--air-bona); }
 .air-raonablement-bona .air-category-icon,
-.air-marker.air-raonablement-bona { background: var(--air-raonablement-bona); }
-
+.marker-worst.air-raonablement-bona,
+.legend-air.air-raonablement-bona { background: var(--air-raonablement-bona); }
 .air-regular .air-category-icon,
-.air-marker.air-regular {
-  background: var(--air-regular);
-  color: var(--ink);
-}
-
+.marker-worst.air-regular,
+.legend-air.air-regular { background: var(--air-regular); color: var(--ink); }
 .air-desfavorable .air-category-icon,
-.air-marker.air-desfavorable { background: var(--air-desfavorable); }
-
+.marker-worst.air-desfavorable,
+.legend-air.air-desfavorable { background: var(--air-desfavorable); }
 .air-molt-desfavorable .air-category-icon,
-.air-marker.air-molt-desfavorable { background: var(--air-molt-desfavorable); }
-
+.marker-worst.air-molt-desfavorable,
+.legend-air.air-molt-desfavorable { background: var(--air-molt-desfavorable); }
 .air-extremadament-desfavorable .air-category-icon,
-.air-marker.air-extremadament-desfavorable { background: var(--air-extremadament-desfavorable); }
+.marker-worst.air-extremadament-desfavorable,
+.legend-air.air-extremadament-desfavorable { background: var(--air-extremadament-desfavorable); }
+
+.map-marker:hover .marker-shape { box-shadow: 0 3px 10px #1d252280; }
+.map-marker:focus-visible { outline: none; }
+.map-marker:focus-visible .marker-shape { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--accent); }
+
+/* Fuera del barrio elegido: atenuado, pero todavía legible y enfocable. */
+.map-marker.is-outside { opacity: .4; }
+.map-marker.is-outside:hover,
+.map-marker.is-outside:focus-visible { opacity: 1; }
+
+/* Tramos: además del color, un trazo distinto por estado (continuo, guion largo, guion corto, punteado). */
+.traffic-tramo-line { outline: none; }
 
 .traffic-line {
   fill: none;
@@ -921,20 +961,159 @@ a { color: var(--accent); }
   vector-effect: non-scaling-stroke;
   stroke-linecap: round;
   stroke-linejoin: round;
-  filter: drop-shadow(0 1px 1px #1d252255);
 }
+
+.traffic-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 18;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+}
+
+.traffic-tramo-line.is-outside { opacity: .4; }
+.traffic-tramo-line:hover .traffic-line,
+.traffic-tramo-line:focus-visible .traffic-line { stroke-width: 7; }
+.traffic-tramo-line:focus-visible { opacity: 1; }
 
 .traffic-fluido { color: var(--traffic-fluido); }
 .traffic-line.traffic-fluido { stroke: var(--traffic-fluido); }
 .traffic-denso { color: var(--traffic-denso); }
-.traffic-line.traffic-denso { stroke: var(--traffic-denso); }
+.traffic-line.traffic-denso { stroke: var(--traffic-denso); stroke-dasharray: 12 5; }
 .traffic-congestionado { color: var(--traffic-congestionado); }
-.traffic-line.traffic-congestionado { stroke: var(--traffic-congestionado); }
+.traffic-line.traffic-congestionado { stroke: var(--traffic-congestionado); stroke-dasharray: 5 4; }
 .traffic-cortado { color: var(--traffic-cortado); }
+.traffic-line.traffic-cortado { stroke: var(--traffic-cortado); stroke-dasharray: 0.5 6; }
 
-.traffic-line.traffic-cortado {
-  stroke: var(--traffic-cortado);
-  stroke-dasharray: 6 4;
+/* ---------- Chips de Capa y leyenda ---------- */
+.layer-chips {
+  position: absolute;
+  z-index: 10;
+  top: 12px;
+  left: 12px;
+  right: 12px;
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 2px;
+  scrollbar-width: none;
+}
+
+.chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--target);
+  padding: 6px 14px 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.chip svg {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chip-icon { width: 20px; height: 20px; }
+.chip-check { display: none; width: 16px; height: 16px; }
+
+.chip[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff;
+}
+
+.chip[aria-pressed="true"] .chip-check { display: block; }
+
+.map-legend {
+  display: grid;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.map-legend:empty { display: none; }
+
+#map-legend {
+  position: absolute;
+  z-index: 10;
+  left: 12px;
+  bottom: 36px;
+  max-width: 320px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+.panel-legend { display: none; }
+
+.legend-section h3 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.legend-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legend-items li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.legend-air,
+.legend-works {
+  display: inline-grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  background: var(--air-unknown);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+/* Rombo: el fondo gira y el texto no. */
+.legend-works {
+  position: relative;
+  z-index: 0;
+  background: none;
+}
+
+.legend-works::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  z-index: -1;
+  border-radius: 2px;
+  background: var(--works);
+  transform: rotate(45deg);
+}
+
+.legend-line {
+  width: 32px;
+  height: 8px;
 }
 
 .map-dot {
@@ -1017,9 +1196,13 @@ main.alerts-panel p { margin: 0; }
 
   /* Bajo el botón de ubicación y por encima de la hoja a media altura. */
   .map-zoom {
-    top: 140px;
+    top: 180px;
     transform: none;
   }
+
+  /* La leyenda va en el panel. */
+  #map-legend { display: none; }
+  .panel-legend { display: grid; margin: 8px 0; }
 
   .map-footnote {
     right: auto;

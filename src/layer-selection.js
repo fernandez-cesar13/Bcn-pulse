@@ -40,11 +40,11 @@ export function createLayerSelectionStore(storage = globalThis.localStorage, key
   };
 }
 
+// Marca cada chip de Capa (#<capa>-toggle, un botón con aria-pressed) según la selección guardada.
 export function applyStoredLayerSelection(document, store) {
   const active = store.read();
   for (const layer of DATA_LAYERS) {
-    const toggle = document.querySelector(`#${layer}-toggle`);
-    if (toggle) toggle.checked = active.includes(layer);
+    document.querySelector(`#${layer}-toggle`)?.setAttribute("aria-pressed", String(active.includes(layer)));
   }
   return active;
 }

@@ -49,11 +49,8 @@
 
         <section class="panel-section layers" aria-labelledby="layers-title">
           <h2 id="layers-title" class="section-title" data-i18n="layers.title">Capas de datos</h2>
-          <p class="hint" data-i18n="layers.note">Activa cada capa de forma independiente.</p>
-          <label class="layer-toggle"><input id="bicing-toggle" type="checkbox"><span><strong data-i18n="layer.bicing">Capa Bicing</strong><small data-i18n="layer.bicing.detail">Bicicletas y anclajes por estación</small></span></label>
-          <label class="layer-toggle"><input id="air-toggle" type="checkbox"><span><strong data-i18n="layer.air">Capa calidad del aire</strong><small data-i18n="layer.air.detail">Estaciones oficiales y categoría ICQA</small></span></label>
-          <label class="layer-toggle"><input id="traffic-toggle" type="checkbox"><span><strong data-i18n="layer.traffic">Capa de tráfico</strong><small data-i18n="layer.traffic.detail">Estado categórico por Tramo publicado</small></span></label>
-          <label class="layer-toggle"><input id="works-toggle" type="checkbox"><span><strong data-i18n="layer.works">Capa de obras actuales</strong><small data-i18n="layer.works.detail">Obras publicadas por la fuente oficial</small></span></label>
+          <p class="hint" data-i18n="layers.note">Activa cada capa con los botones sobre el mapa.</p>
+          <div id="panel-legend" class="map-legend panel-legend" role="group" aria-label="Leyenda del mapa" data-i18n-attr="aria-label:legend.label"></div>
           <div id="bicing-details" class="layer-details bicing-details" hidden></div>
           <div id="air-details" class="layer-details air-details" hidden></div>
           <div id="traffic-details" class="layer-details traffic-details" hidden></div>
@@ -118,16 +115,22 @@
     </aside>
 
     <main class="map-wrap">
+      <div id="layer-chips" class="layer-chips" role="group" aria-label="Capas del mapa" data-i18n-attr="aria-label:chips.label" data-map-cover="top">
+        <button id="bicing-toggle" class="chip chip-bicing" type="button" aria-pressed="false"><svg class="chip-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="16" r="4"/><circle cx="18" cy="16" r="4"/><path d="M6 16l4-8h5l3 8M10 8l3 8M9 6h3"/></svg><span data-i18n="chip.bicing">Bicing</span><svg class="chip-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg></button>
+        <button id="air-toggle" class="chip chip-air" type="button" aria-pressed="false"><svg class="chip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h11a3 3 0 1 0-3-3M3 12h15a3 3 0 1 1-3 3M3 16h7"/></svg><span data-i18n="chip.air">Calidad del aire</span><svg class="chip-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg></button>
+        <button id="traffic-toggle" class="chip chip-traffic" type="button" aria-pressed="false"><svg class="chip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 14l1.5-5h11L19 14M4 14h16v4H4zM7 18v2M17 18v2"/></svg><span data-i18n="chip.traffic">Tráfico</span><svg class="chip-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg></button>
+        <button id="works-toggle" class="chip chip-works" type="button" aria-pressed="false"><svg class="chip-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 17H4L12 3zM8.5 13h7M7 17h10"/></svg><span data-i18n="chip.works">Obras</span><svg class="chip-check" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7"/></svg></button>
+      </div>
       <div class="map-stage">
-        <div id="map" class="map" role="img" aria-label="Mapa de Barcelona con los límites oficiales de sus barrios" data-i18n-attr="aria-label:map.alt">
+        <div id="map" class="map" role="region" aria-label="Mapa de Barcelona con los límites oficiales de sus barrios" data-i18n-attr="aria-label:map.alt">
           <svg id="barrio-map" aria-hidden="true"></svg>
-          <svg id="traffic-segments" aria-label="Tramos de tráfico publicados"></svg>
+          <svg id="traffic-segments" role="group" aria-label="Tramos de tráfico publicados" data-i18n-attr="aria-label:traffic.segments"></svg>
           <!-- Caja del tamaño de toda la ciudad en píxeles: los hijos se colocan en % de la ciudad. -->
           <div id="map-world" class="map-world">
             <div id="map-labels" class="map-labels" aria-hidden="true"></div>
-            <div id="bicing-markers" class="marker-layer bicing-markers" aria-live="polite"></div>
-            <div id="air-markers" class="marker-layer air-markers" aria-live="polite"></div>
-            <div id="works-markers" class="marker-layer works-markers" aria-live="polite"></div>
+            <div id="bicing-markers" class="marker-layer bicing-markers"></div>
+            <div id="air-markers" class="marker-layer air-markers"></div>
+            <div id="works-markers" class="marker-layer works-markers"></div>
             <div id="user-location" class="user-location" hidden><span id="user-location-dot" class="map-dot" aria-hidden="true"></span></div>
           </div>
         </div>
@@ -146,6 +149,7 @@
         </button>
         <p id="location-note" class="location-note" data-i18n="location.note" aria-live="polite">Solo pediremos permiso al pulsar. No guardamos tu ubicación.</p>
       </div>
+      <div id="map-legend" class="map-legend" role="group" aria-label="Leyenda del mapa" data-i18n-attr="aria-label:legend.label"></div>
       <p class="map-footnote" data-i18n="map.footnote">Vista centrada en Barcelona · Las geometrías de barrios están versionadas.</p>
     </main>
   </div>
