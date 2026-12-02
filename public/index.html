@@ -47,69 +47,78 @@
           </ol>
         </section>
 
+        <section id="barrio-view" class="barrio-view" hidden aria-labelledby="barrio-name">
+          <div class="barrio-head">
+            <div class="barrio-head-text">
+              <h2 id="barrio-name"></h2>
+              <p id="barrio-district" class="barrio-district"></p>
+              <p id="geometry-version" class="version"></p>
+            </div>
+            <button id="close-barrio" class="icon-button" type="button"><span aria-hidden="true">✕</span></button>
+          </div>
+
+          <div class="tabs" role="tablist">
+            <button id="tab-now" class="tab" type="button" role="tab" aria-selected="true" aria-controls="tabpanel-now" data-i18n="tab.now">Ahora</button>
+            <button id="tab-history" class="tab" type="button" role="tab" aria-selected="false" aria-controls="tabpanel-history" tabindex="-1" data-i18n="tab.history">Histórico</button>
+            <button id="tab-export" class="tab" type="button" role="tab" aria-selected="false" aria-controls="tabpanel-export" tabindex="-1" data-i18n="tab.export">Exportar</button>
+            <button id="tab-alerts" class="tab" type="button" role="tab" aria-selected="false" aria-controls="tabpanel-alerts" tabindex="-1" data-i18n="tab.alerts">Alertas</button>
+          </div>
+
+          <div id="tabpanel-now" class="tabpanel" role="tabpanel" aria-labelledby="tab-now" tabindex="0">
+            <p class="eyebrow" data-i18n="now.title">Resumen de barrio</p>
+            <div id="summary-cards" class="summary-cards"></div>
+          </div>
+
+          <div id="tabpanel-history" class="tabpanel" role="tabpanel" aria-labelledby="tab-history" tabindex="0" hidden>
+            <p id="history-note" class="hint" data-i18n="history.note">Sin interpolaciones: los huecos de datos se mantienen visibles.</p>
+            <div id="history-grid" class="history-grid"></div>
+          </div>
+
+          <div id="tabpanel-export" class="tabpanel" role="tabpanel" aria-labelledby="tab-export" tabindex="0" hidden>
+            <h3 id="export-title" class="tab-title" data-i18n="export.title">Descarga esta consulta</h3>
+            <p class="hint" data-i18n="export.intro">Solo incluye el Barrio, la Capa y el periodo elegidos. No contiene datos personales.</p>
+            <div class="form">
+              <label class="field" for="export-layer">Capa<select id="export-layer"><option value="bicing">Bicing</option><option value="air">Calidad del aire</option><option value="traffic">Tráfico</option><option value="works">Obras</option></select></label>
+              <label class="field" for="export-element">Elemento<select id="export-element"><option value="">Todos</option></select></label>
+              <div class="row">
+                <label class="field" for="export-from">Desde<input id="export-from" type="date"></label>
+                <label class="field" for="export-to">Hasta<input id="export-to" type="date"></label>
+              </div>
+              <div class="export-actions">
+                <button id="export-csv" class="button button-primary" type="button" data-i18n="export.downloadCsv">Descargar CSV UTF-8</button>
+                <button id="export-image" class="button button-secondary" type="button" data-i18n="export.downloadImage">Descargar imagen</button>
+              </div>
+            </div>
+            <div id="export-preview" class="export-preview" aria-label="Gráfico filtrado"></div>
+            <p id="export-note" class="hint" aria-live="polite"></p>
+          </div>
+
+          <div id="tabpanel-alerts" class="tabpanel" role="tabpanel" aria-labelledby="tab-alerts" tabindex="0" hidden>
+            <h3 id="alerts-title" class="tab-title" data-i18n="alerts.title">Recibe avisos de tu Barrio</h3>
+            <p id="alerts-barrio" class="alerts-barrio"></p>
+            <p class="hint" data-i18n="alerts.intro">Solo pediremos tu correo. Tendrás que confirmarlo antes de activar la Alerta.</p>
+            <form id="alert-form" class="form">
+              <label class="field" for="alert-email"><span data-i18n="alerts.email">Correo electrónico</span><input id="alert-email" name="email" type="email" autocomplete="email" required></label>
+              <label class="field" for="alert-condition"><span data-i18n="alerts.condition">Condición</span><select id="alert-condition" name="condition"><option value="air-bad" data-i18n="condition.air">Calidad del aire mala</option><option value="works-new" data-i18n="condition.works">Obra nueva</option></select></label>
+              <button class="button button-primary" type="submit" data-i18n="alerts.create">Crear Alerta</button>
+            </form>
+            <p id="alert-note" class="hint" aria-live="polite"></p>
+            <details class="fold">
+              <summary data-i18n="alerts.reactivationSummary">¿Tu Alerta está pausada?</summary>
+              <form id="reactivation-form" class="form">
+                <p class="hint" data-i18n="alerts.reactivationIntro">¿Tu Alerta está pausada porque un correo rebotó? Pide un nuevo enlace de confirmación.</p>
+                <label class="field" for="reactivation-email"><span data-i18n="alerts.email">Correo electrónico</span><input id="reactivation-email" name="email" type="email" autocomplete="email" required></label>
+                <button class="button button-secondary" type="submit" data-i18n="alerts.reactivationRequest">Enviar enlace de confirmación</button>
+              </form>
+              <p id="reactivation-note" class="hint" aria-live="polite"></p>
+            </details>
+          </div>
+        </section>
+
         <section class="panel-section layers" aria-labelledby="layers-title">
           <h2 id="layers-title" class="section-title" data-i18n="layers.title">Capas de datos</h2>
           <p class="hint" data-i18n="layers.note">Activa cada capa con los botones sobre el mapa.</p>
           <div id="panel-legend" class="map-legend panel-legend" role="group" aria-label="Leyenda del mapa" data-i18n-attr="aria-label:legend.label"></div>
-          <div id="bicing-details" class="layer-details bicing-details" hidden></div>
-          <div id="air-details" class="layer-details air-details" hidden></div>
-          <div id="traffic-details" class="layer-details traffic-details" hidden></div>
-          <div id="works-details" class="layer-details works-details" hidden></div>
-        </section>
-
-        <section id="summary" class="panel-section summary" hidden>
-          <div class="summary-heading">
-            <span class="eyebrow">Resumen de barrio</span>
-            <h2 id="selected-name"></h2>
-            <p id="selected-district"></p>
-            <span id="geometry-version" class="version"></span>
-          </div>
-          <div class="data-grid" id="data-grid"></div>
-        </section>
-
-        <section id="history" class="panel-section history" hidden aria-labelledby="history-title">
-          <span class="eyebrow" data-i18n="history.eyebrow">Histórico por Barrio</span>
-          <h2 id="history-title"></h2>
-          <p id="history-note" class="hint" data-i18n="history.note">Sin interpolaciones: los huecos de datos se mantienen visibles.</p>
-          <div id="history-grid" class="history-grid"></div>
-        </section>
-
-        <section id="export" class="panel-section export-panel" hidden aria-labelledby="export-title">
-          <span class="eyebrow" data-i18n="export.eyebrow">Exportación</span>
-          <h2 id="export-title" data-i18n="export.title">Descarga esta consulta</h2>
-          <p class="hint" data-i18n="export.intro">Solo incluye el Barrio, la Capa y el periodo elegidos. No contiene datos personales.</p>
-          <div class="form">
-            <label class="field" for="export-layer">Capa<select id="export-layer"><option value="bicing">Bicing</option><option value="air">Calidad del aire</option><option value="traffic">Tráfico</option><option value="works">Obras</option></select></label>
-            <label class="field" for="export-element">Elemento<select id="export-element"><option value="">Todos</option></select></label>
-            <div class="row">
-              <label class="field" for="export-from">Desde<input id="export-from" type="date"></label>
-              <label class="field" for="export-to">Hasta<input id="export-to" type="date"></label>
-            </div>
-            <div class="export-actions">
-              <button id="export-csv" class="button button-primary" type="button" data-i18n="export.downloadCsv">Descargar CSV UTF-8</button>
-              <button id="export-image" class="button button-secondary" type="button" data-i18n="export.downloadImage">Descargar imagen</button>
-            </div>
-          </div>
-          <div id="export-preview" class="export-preview" aria-label="Gráfico filtrado"></div>
-          <p id="export-note" class="hint" aria-live="polite"></p>
-        </section>
-
-        <section class="panel-section alerts-panel" aria-labelledby="alerts-title">
-          <span class="eyebrow" data-i18n="alerts.eyebrow">Alertas por correo</span>
-          <h2 id="alerts-title" data-i18n="alerts.title">Recibe avisos de tu Barrio</h2>
-          <p class="hint" data-i18n="alerts.intro">Solo pediremos tu correo. Tendrás que confirmarlo antes de activar la Alerta.</p>
-          <form id="alert-form" class="form">
-            <label class="field" for="alert-email"><span data-i18n="alerts.email">Correo electrónico</span><input id="alert-email" name="email" type="email" autocomplete="email" required></label>
-            <label class="field" for="alert-condition"><span data-i18n="alerts.condition">Condición</span><select id="alert-condition" name="condition"><option value="air-bad" data-i18n="condition.air">Calidad del aire mala</option><option value="works-new" data-i18n="condition.works">Obra nueva</option></select></label>
-            <button class="button button-primary" type="submit" data-i18n="alerts.create">Crear Alerta</button>
-          </form>
-          <p id="alert-note" class="hint" aria-live="polite"></p>
-          <form id="reactivation-form" class="form">
-            <p class="hint" data-i18n="alerts.reactivationIntro">¿Tu Alerta está pausada porque un correo rebotó? Pide un nuevo enlace de confirmación.</p>
-            <label class="field" for="reactivation-email"><span data-i18n="alerts.email">Correo electrónico</span><input id="reactivation-email" name="email" type="email" autocomplete="email" required></label>
-            <button class="button button-secondary" type="submit" data-i18n="alerts.reactivationRequest">Enviar enlace de confirmación</button>
-          </form>
-          <p id="reactivation-note" class="hint" aria-live="polite"></p>
         </section>
       </div>
     </aside>

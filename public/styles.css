@@ -1,7 +1,7 @@
 ﻿/*
   BCN Pulse · sistema visual A, "cartográfica clara".
   Secciones: tokens · base · barra superior · layout · panel · formularios y botones ·
-  resumen · histórico · exportación · mapa · marcadores · páginas secundarias · móvil · movimiento reducido.
+  vista del barrio y pestañas · Ahora · Alertas · histórico · exportación · mapa · marcadores · páginas secundarias · móvil · movimiento reducido.
 */
 
 /* ---------- Tokens ---------- */
@@ -324,63 +324,6 @@ a { color: var(--accent); }
   font-weight: 700;
 }
 
-.layer-details {
-  max-height: 260px;
-  overflow: auto;
-  border-top: 1px solid var(--line);
-}
-
-.bicing-station,
-.air-station,
-.work,
-.traffic-tramo {
-  overflow-wrap: anywhere;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: 14px;
-}
-
-.bicing-station > *,
-.air-station > *,
-.work > *,
-.traffic-tramo > * { display: block; }
-
-.bicing-station span,
-.air-station span,
-.work span,
-.traffic-tramo span { margin-top: 4px; }
-
-.bicing-station small,
-.air-station small,
-.work small,
-.traffic-tramo small {
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--muted);
-}
-
-.traffic-tramo span { text-transform: capitalize; }
-
-.work-new strong { color: var(--bicing); }
-
-.air-station .air-category {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.air-category-icon {
-  display: inline-grid;
-  place-items: center;
-  min-width: 24px;
-  height: 24px;
-  border-radius: var(--radius-small);
-  background: var(--air-unknown);
-  color: #fff;
-  font-size: 12px;
-  font-weight: 800;
-}
-
 /* ---------- Formularios y botones ---------- */
 .form {
   display: grid;
@@ -460,47 +403,117 @@ a { color: var(--accent); }
   cursor: default;
 }
 
-/* ---------- Resumen de barrio ---------- */
-.summary-heading {
+/* ---------- Vista del barrio: cabecera y pestañas ---------- */
+.barrio-view {
   display: grid;
-  gap: 2px;
+  gap: 16px;
 }
 
-.summary-heading p {
+.barrio-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.barrio-head-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.barrio-head .icon-button { margin-left: auto; flex: none; }
+
+.barrio-district {
   margin: 0;
   color: var(--muted);
 }
 
 .version {
+  margin: 0;
   font-size: 13px;
   color: var(--muted);
 }
 
-.data-grid {
-  display: grid;
-  gap: 10px;
+.tabs {
+  position: sticky;
+  top: -16px;
+  z-index: 2;
+  display: flex;
+  gap: 2px;
+  margin: 0 -16px;
+  padding: 0 12px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
 }
 
-.data-card {
-  display: flex;
+.tab {
+  min-height: var(--target);
+  padding: 10px 10px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--muted);
+  font-size: 15px;
+  font-weight: 650;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.tab:hover { color: var(--ink); }
+
+.tab[aria-selected="true"] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+
+.tabpanel {
+  display: grid;
   gap: 12px;
+  min-width: 0;
+}
+
+.tab-title {
+  margin: 0;
+  font-size: 18px;
+}
+
+/* ---------- Pestaña Ahora: Resumen de barrio ---------- */
+.summary-cards {
+  display: grid;
+  gap: 12px;
+}
+
+.summary-card {
+  display: grid;
+  gap: 6px;
   min-width: 0;
   padding: 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg);
+  overflow-wrap: anywhere;
 }
 
-.data-card.available { border-color: #b9d69b; }
-
-.data-card.stale {
+.summary-card.status-stale {
   border-color: var(--warn-line);
   background: #fffbf0;
 }
 
-.data-card.unavailable { background: var(--surface); }
+.summary-card.status-unavailable { background: var(--surface); }
 
-.data-icon {
+.card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.card-head h3 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.card-icon {
   flex: none;
   width: 32px;
   height: 32px;
@@ -508,38 +521,119 @@ a { color: var(--accent); }
   place-items: center;
   border-radius: 8px;
   background: var(--surface);
-  font-size: 18px;
 }
 
-.data-card.stale .data-icon { color: var(--warn); }
-
-.data-card > div { min-width: 0; }
-
-.data-card h3 {
-  margin: 0 0 4px;
-  font-size: 16px;
+.card-icon svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-.data-card p {
-  margin: 0 0 4px;
+.status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  padding: 3px 8px;
+  border-radius: 99px;
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.status-pill.status-updated { color: var(--ok); background: var(--ok-bg); }
+.status-pill.status-stale { color: var(--warn); background: var(--warn-bg); }
+.status-pill.status-unavailable,
+.status-pill.status-loading { color: var(--muted); background: var(--surface); border: 1px solid var(--line); }
+
+.card-main {
+  margin: 4px 0 0;
+  font-size: 20px;
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+/* Sin datos, el texto que ocupa el lugar del valor no debe parecer un valor. */
+.status-unavailable .card-main {
   font-size: 15px;
+  font-weight: 600;
+}
+
+.card-aggregate,
+.card-note {
+  margin: 0;
+  font-size: 15px;
+}
+
+.card-note {
+  padding: 8px 10px;
+  border-left: 3px solid var(--accent-soft);
+  background: var(--surface);
+  border-radius: 0 var(--radius-small) var(--radius-small) 0;
+}
+
+.card-foot {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.card-items {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+.card-items summary,
+details.fold summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.item-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-height: 18em;
+  overflow: auto;
+}
+
+.item-list li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.item-list li span { color: var(--muted); }
+
+.button-small {
+  justify-self: start;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 14px;
+}
+
+/* ---------- Pestaña Alertas ---------- */
+.alerts-barrio {
+  margin: 0;
   font-weight: 650;
 }
 
-.data-card .summary-detail {
-  max-height: 9em;
-  overflow: auto;
-  margin: 6px 0;
-  font-size: 14px;
-  overflow-wrap: anywhere;
+details.fold {
+  padding: 4px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
 }
 
-.data-card small {
-  display: block;
-  font-size: 13px;
-  line-height: 1.35;
-  color: var(--muted);
-}
+details.fold .form { margin-top: 4px; }
 
 /* ---------- Histórico ---------- */
 .history-grid {
@@ -1255,6 +1349,8 @@ main.alerts-panel p { margin: 0; }
   }
 
   .panel-body { padding-top: 8px; }
+  /* Las pestañas se quedan pegadas arriba: compensan el padding superior del panel. */
+  .tabs { top: -8px; }
 
   .map-button-locate { font-size: 14px; }
 }

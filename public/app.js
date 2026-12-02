@@ -2,11 +2,13 @@ import { barrios } from "../src/fixtures/barrios.js";
 import { createMapProjection, fitBounds, geometryBounds, interpolateView, ringsFor, isTap, labelAnchor, labelLevel, mapToScreen, panBy, screenToMap, viewBoxFor, zoomAt, zoomLimits } from "../src/map-view.js";
 import { clusterCellSize, clusterMarkers, worstAirCategory } from "../src/marker-clusters.js";
 import { deviceLocationBounds, requestApproximateLocation } from "../src/location.js";
-import { createSelectionStore, createPublicDataSeam, AIR_CATEGORY_IDS, DATA_STATUS, TRAFFIC_STATES, describeDataStatus, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, buildChartImage, renderHistoryChart, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio, findBarrioAt } from "../src/domain.js";
+import { createSelectionStore, AIR_CATEGORY_IDS, DATA_STATUS, TRAFFIC_STATES, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, buildChartImage, renderHistoryChart, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio, findBarrioAt } from "../src/domain.js";
 import { createLanguageStore, translate } from "../src/i18n.js";
 import { DATA_LAYERS, applyStoredLayerSelection, createLayerSelectionStore } from "../src/layer-selection.js";
 import { SHEET_STATES, dragSheetHeight, lowerSheet, raiseSheet, settleSheet } from "../src/bottom-sheet.js";
 import { describeSearchResults, moveActiveResult, searchBarrios } from "../src/barrio-search.js";
+import { PANEL_TABS, moveTab } from "../src/panel-tabs.js";
+import { describeSummaryCard, formatDistance } from "../src/summary-cards.js";
 
 const store = createSelectionStore();
 const languageStore = createLanguageStore();
@@ -35,9 +37,13 @@ languageSelect.value = language;
 languageSelect.addEventListener("change", () => {
   language = languageStore.write(languageSelect.value);
   applyLanguage();
-  layers = [[t("layer.bicing"), "bicing"], [t("layer.air"), "air"], [t("layer.traffic"), "traffic"], [t("layer.works"), "works"]];
   historyNames = { bicing: t("layer.bicing"), air: t("layer.air"), traffic: t("layer.traffic"), works: t("layer.works") };
-  if (store.read()) render(store.read());
+  const barrio = selectedBarrio();
+  if (barrio) {
+    renderBarrioHead(barrio);
+    renderSummaryCards();
+    if (neighborhoodHistories) renderHistory(neighborhoodHistories);
+  }
   renderLegend();
   renderMapLayers();
   if (!searchList.hidden || searchStatus.textContent) showSearchResults();
@@ -45,11 +51,6 @@ languageSelect.addEventListener("change", () => {
 const searchInput = document.querySelector("#barrio-search");
 const searchList = document.querySelector("#barrio-options");
 const searchStatus = document.querySelector("#barrio-search-status");
-const summary = document.querySelector("#summary");
-let layers = [
-  [t("layer.bicing"), "bicing"], [t("layer.air"), "air"], [t("layer.traffic"), "traffic"], [t("layer.works"), "works"]
-];
-const seam = createPublicDataSeam();
 const mapProjection = createMapProjection(barrios);
 let bicingResult = null;
 let airResult = null;
@@ -71,12 +72,15 @@ function elementLabel(item) {
 
 function updateExportElements() {
   const layer = document.querySelector("#export-layer").value;
-  const barrio = barrios.find((item) => item.id === store.read());
+  const barrio = selectedBarrio();
   const element = document.querySelector("#export-element");
+  const previous = element.value;
   element.replaceChildren(new Option("Todos", ""));
   if (!barrio) return;
   const result = filteredExportResult(layer, barrio);
   result.observations.forEach((item, index) => element.append(new Option(elementLabel(item), String(index))));
+  // Al llegar datos nuevos se conserva el elemento elegido si sigue en la lista.
+  if ([...element.options].some((option) => option.value === previous)) element.value = previous;
 }
 
 function restrictElement(result, elementIndex) {
@@ -128,7 +132,7 @@ function exportImage(layer, barrio, history, from, to) {
 }
 
 async function exportCurrentSelection(kind) {
-  const barrio = barrios.find((item) => item.id === store.read());
+  const barrio = selectedBarrio();
   if (!barrio) {
     document.querySelector("#export-note").textContent = "Selecciona un Barrio antes de exportar.";
     return;
@@ -157,104 +161,160 @@ async function exportCurrentSelection(kind) {
   document.querySelector("#export-note").textContent = "CSV descargado con la consulta filtrada y su Procedencia.";
 }
 
+// ---------- Vista del barrio: cabecera y pestañas Ahora, Histórico, Exportar y Alertas ----------
+const barrioView = document.querySelector("#barrio-view");
+const tabButtons = new Map(PANEL_TABS.map((tab) => [tab, document.querySelector(`#tab-${tab}`)]));
+function selectTab(tab, { focus = false } = {}) {
+  for (const [name, button] of tabButtons) {
+    const selected = name === tab;
+    button.setAttribute("aria-selected", String(selected));
+    button.tabIndex = selected ? 0 : -1;
+    document.querySelector(`#${button.getAttribute("aria-controls")}`).hidden = !selected;
+  }
+  if (focus) tabButtons.get(tab).focus();
+}
+
+for (const [tab, button] of tabButtons) {
+  button.addEventListener("click", () => selectTab(tab));
+  button.addEventListener("keydown", (event) => {
+    const next = moveTab(tab, event.key);
+    if (!next) return;
+    event.preventDefault();
+    selectTab(next, { focus: true });
+  });
+}
+
+const selectedBarrio = () => barrios.find((item) => item.id === store.read()) ?? null;
+
+function renderBarrioHead(barrio) {
+  document.querySelector("#barrio-name").textContent = barrio.name;
+  document.querySelector("#barrio-district").textContent = barrio.district;
+  document.querySelector("#geometry-version").textContent = t("barrio.geometry", { version: barrio.geometryVersion, source: barrio.geometrySource });
+  document.querySelector("#close-barrio").setAttribute("aria-label", t("barrio.close", { name: barrio.name }));
+  document.querySelector(".tabs").setAttribute("aria-label", t("tabs.label", { name: barrio.name }));
+  document.querySelector("#alerts-barrio").textContent = t("alerts.forBarrio", { name: barrio.name });
+}
+
+// Pinta el barrio elegido; los datos de las Capas llegan después y vuelven a pintar las tarjetas.
 function render(id, isRemembered = false) {
   const barrio = barrios.find((item) => item.id === id);
   if (!barrio) return;
-  document.querySelector("#selected-name").textContent = barrio.name;
-  document.querySelector("#selected-district").textContent = barrio.district;
-  document.querySelector("#geometry-version").textContent = `Geometría ${barrio.geometryVersion}`;
-  document.querySelector("#geometry-version").title = `Fuente: ${barrio.geometrySource}`;
+  renderBarrioHead(barrio);
   document.querySelector("#remembered").textContent = isRemembered ? "Tu última selección se ha recuperado en este dispositivo." : "Selección guardada solo en este dispositivo.";
-  summary.hidden = false;
   document.querySelector("#welcome").hidden = true;
-  document.querySelector("#export").hidden = false;
-  document.querySelector("#data-grid").replaceChildren(...layers.map(([name, layer]) => {
-    const card = document.createElement("article");
-    card.className = "data-card unavailable";
-    card.innerHTML = `<span class="data-icon" aria-hidden="true">—</span><div><h3>${name}</h3><p>${describeDataStatus({ status: DATA_STATUS.UNAVAILABLE })}</p><small>No hay observaciones para mostrar.</small></div>`;
-      const resultPromise = layer === "bicing" && bicingResult
-        ? Promise.resolve(bicingResult)
-        : layer === "air" && airResult
-          ? Promise.resolve(airResult)
-        : layer === "traffic" && trafficResult
-          ? Promise.resolve(trafficResult)
-        : layer === "works" && worksResult
-          ? Promise.resolve(worksResult)
-        : seam.query({ barrioId: barrio.id, layer });
-      resultPromise.then((result) => {
-      const displayResult = layer === "bicing"
-        ? filterBicingObservationsByBarrio(result, barrio)
-        : layer === "air" ? filterAirObservationsByBarrio(result, barrio)
-          : layer === "traffic" ? filterTrafficObservationsByBarrio(result, barrio)
-            : layer === "works" ? filterWorksObservationsByBarrio(result, barrio) : result;
-      card.classList.toggle("stale", displayResult.status === DATA_STATUS.STALE);
-      card.querySelector("p").textContent = describeDataStatus(displayResult);
-       card.querySelector("small").textContent = displayResult.observations.length
-         ? `${displayResult.observations.length} ${layer === "traffic" ? "Tramo(s)" : layer === "works" ? "obra(s)" : "estación(es)"} · ${displayResult.publishedAt ?? "sin hora publicada"} · ${displayResult.source ?? "Fuente canónica no publicada"}`
-         : "No hay observaciones para mostrar.";
-      DETAIL_RENDERERS[layer](displayResult);
-      renderMapLayer(layer);
-       renderSummaryCards(barrio);
-     });
-     return card;
-   }));
+  barrioView.hidden = false;
+  document.querySelector("#history-grid").replaceChildren(historyLoading());
+  document.querySelector("#export-preview").replaceChildren();
+  document.querySelector("#export-note").textContent = "";
+  renderSummaryCards();
   updateExportElements();
   refreshHistory(barrio);
 }
 
-function layerStateLabel(layer) {
-  return { empty: "Sin elementos activos", unavailable: "Datos no disponibles", available: "Elementos activos", stale: "Datos desactualizados" }[layer] ?? layer;
+function historyLoading() {
+  const note = document.createElement("p");
+  note.className = "hint";
+  note.textContent = t("history.loading");
+  return note;
 }
 
-function renderSummaryCards(barrio) {
-  const summaryData = createNeighborhoodSummary({
-    barrio, bicing: bicingResult, air: airResult, traffic: trafficResult, works: worksResult
-  });
-  document.querySelector("#data-grid").replaceChildren(...[
-    ["Bicing", "bicing", summaryData.bicing],
-    ["Calidad del aire", "air", summaryData.air],
-    ["Tráfico", "traffic", summaryData.traffic],
-    ["Obras activas", "works", summaryData.works]
-  ].map(([name, layer, data]) => {
-    const card = document.createElement("article");
-    card.className = `data-card ${data.status}`;
-    const icon = document.createElement("span");
-    icon.className = "data-icon";
-    icon.textContent = layer === "bicing" ? "🚲" : layer === "air" ? "◌" : layer === "traffic" ? "↝" : "⌂";
-    const content = document.createElement("div");
-    const heading = document.createElement("h3");
-    heading.textContent = name;
-    const state = document.createElement("p");
-    state.textContent = layerStateLabel(data.state);
-    content.append(heading, state);
-    if (data.state === "available" || data.state === "empty" || data.state === "stale") {
-      const detail = document.createElement("div");
-      detail.className = "summary-detail";
-      if (layer === "bicing") detail.textContent = data.state === "empty"
-        ? "No hay estaciones activas en este barrio."
-        : `${data.stationCount} estaciones (agregado) · ${data.bikes} bicicletas · ${data.docksAvailable} anclajes`;
-      if (layer === "traffic") detail.textContent = data.state === "empty"
-        ? "No hay tramos activos en este barrio."
-        : `${data.total} tramos · ${Object.entries(data.byState).map(([key, count]) => `${count} ${key}`).join(" · ")}`;
-      if (layer === "air") {
-        detail.textContent = data.state === "empty" ? "No hay estaciones relevantes." : data.stations
-          .map((station) => {
-            const presentation = describeAirCategory(station.category, language);
-            return `${presentation.icon} ${station.name}: ${presentation.text}${station.isReference ? ` (${formatDistance(station.distanceKm)} fuera del barrio)` : ""}`;
-          })
-          .join(" · ");
-      }
-      if (layer === "works") detail.textContent = data.state === "empty" ? "No hay obras activas." : data.items
-        .map((work) => `${work.location ?? "Ubicación no publicada"} · ${work.description ?? "Descripción no publicada"} · Inicio: ${work.startDate ?? "no publicado"} · Fin: ${work.endDate ?? "no publicado"} · Afectación: ${work.impacts?.join(" y ") || "no publicada"}`)
-        .join(" · ");
-      if (data.state === "stale" && !data.observations.length) detail.textContent = "La fuente no confirma elementos activos actualmente.";
-      content.append(detail);
-    }
-    const published = document.createElement("small");
-    published.textContent = `${data.status === DATA_STATUS.STALE ? "⚠ Dato desactualizado · " : ""}Publicado: ${publishedLabel(data.publishedAt)}`;
-    content.append(published);
-    card.append(icon, content);
-    return card;
+// Cerrar el barrio vuelve a la vista de toda la ciudad.
+function closeBarrio() {
+  store.clear();
+  barrioView.hidden = true;
+  document.querySelector("#welcome").hidden = false;
+  document.querySelector("#remembered").textContent = "";
+  showSelectedInSearch();
+  highlightBarrio(null);
+  animateTo(cityView());
+  searchInput.focus();
+}
+
+document.querySelector("#close-barrio").addEventListener("click", closeBarrio);
+
+// Pestaña Ahora: el Resumen de barrio, una tarjeta por Capa (src/summary-cards.js da su contenido).
+function summaryCard(card) {
+  const article = document.createElement("article");
+  article.id = `card-${card.layer}`;
+  article.className = `summary-card status-${card.status.id}`;
+  article.tabIndex = -1;
+  article.setAttribute("aria-labelledby", `card-${card.layer}-title`);
+
+  const head = document.createElement("div");
+  head.className = "card-head";
+  const icon = document.createElement("span");
+  icon.className = "card-icon";
+  const chipIcon = document.querySelector(`#${card.layer}-toggle .chip-icon`);
+  if (chipIcon) icon.append(chipIcon.cloneNode(true));
+  const title = document.createElement("h3");
+  title.id = `card-${card.layer}-title`;
+  title.textContent = card.title;
+  const status = document.createElement("span");
+  status.className = `status-pill status-${card.status.id}`;
+  status.append(markerSpan("status-icon", card.status.icon), card.status.text);
+  head.append(icon, title, status);
+  article.append(head);
+
+  const paragraph = (className, text) => {
+    if (!text) return;
+    const element = document.createElement("p");
+    element.className = className;
+    element.textContent = text;
+    article.append(element);
+  };
+  paragraph("card-main", card.main);
+  paragraph("card-aggregate", card.aggregate);
+  paragraph("card-note", card.note);
+
+  if (card.items.length) {
+    const details = document.createElement("details");
+    details.className = "card-items";
+    details.dataset.layer = card.layer;
+    const summary = document.createElement("summary");
+    summary.textContent = t("card.items", { count: card.items.length });
+    const list = document.createElement("ul");
+    list.className = "item-list";
+    list.append(...card.items.map((item) => {
+      const entry = document.createElement("li");
+      const name = document.createElement("strong");
+      name.textContent = item.name;
+      const meta = document.createElement("span");
+      meta.textContent = item.meta;
+      entry.append(name, meta);
+      return entry;
+    }));
+    details.append(summary, list);
+    article.append(details);
+  }
+
+  paragraph("card-foot", card.provenance);
+
+  if (card.showOnMap) {
+    const show = document.createElement("button");
+    show.type = "button";
+    show.className = "button button-secondary button-small";
+    show.textContent = t("card.showOnMap");
+    show.addEventListener("click", async () => {
+      await setLayerActive(card.layer, true);
+      // El botón desaparece al activarse la Capa: el foco pasa a su tarjeta.
+      document.querySelector(`#card-${card.layer}`)?.focus();
+    });
+    article.append(show);
+  }
+  return article;
+}
+
+function renderSummaryCards() {
+  const barrio = selectedBarrio();
+  if (!barrio) return;
+  const container = document.querySelector("#summary-cards");
+  // Las listas abiertas siguen abiertas cuando llegan datos nuevos.
+  const open = new Set([...container.querySelectorAll("details[open]")].map((details) => details.dataset.layer));
+  const summaryData = createNeighborhoodSummary({ barrio, bicing: bicingResult, air: airResult, traffic: trafficResult, works: worksResult });
+  container.replaceChildren(...DATA_LAYERS.map((layer) => {
+    const article = summaryCard(describeSummaryCard(summaryData, layer, { active: isLayerActive(layer), loading: !resultFor(layer), language }));
+    if (open.has(layer)) article.querySelector("details")?.setAttribute("open", "");
+    return article;
   }));
 }
 
@@ -270,11 +330,8 @@ function historyChart(history) {
   return renderHistoryChart(history).replace("<svg ", "<svg class=\"history-chart\" ");
 }
 
-function renderHistory(history, barrio) {
-  const section = document.querySelector("#history");
+function renderHistory(history) {
   const grid = document.querySelector("#history-grid");
-  section.hidden = false;
-  document.querySelector("#history-title").textContent = barrio.name;
   grid.replaceChildren(...Object.entries(history).map(([layer, data]) => {
     const card = document.createElement("article");
     card.className = `history-card ${layer === "works" ? "history-works" : ""}`;
@@ -332,7 +389,7 @@ async function refreshHistory(barrio) {
   }
   neighborhoodHistories = histories;
   if (store.read() === barrio.id) {
-    renderHistory(histories, barrio);
+    renderHistory(histories);
     renderExportPreview(barrio);
   }
 }
@@ -353,86 +410,8 @@ function published(value) {
   return value === null || value === undefined || value === "" ? "No publicado" : value;
 }
 
-function publishedLabel(value) {
-  return value === null || value === undefined || value === "" ? "hora no disponible" : value;
-}
-
-// ---------- Capas: listas del panel para el barrio elegido ----------
+// ---------- Capas: datos de cada fuente ----------
 const isLayerActive = (layer) => document.querySelector(`#${layer}-toggle`).getAttribute("aria-pressed") === "true";
-
-function renderWorksDetails(selectedResult) {
-  const details = document.querySelector("#works-details");
-  details.replaceChildren();
-  details.hidden = !isLayerActive("works") || !selectedResult?.observations?.length;
-  if (details.hidden) return;
-  selectedResult.observations.forEach((work) => {
-    const item = document.createElement("article");
-    item.className = `work ${work.isNew ? "work-new" : ""}`;
-    const impact = work.impacts.length ? work.impacts.join(" y ") : "No publicado";
-    item.innerHTML = `<strong>${published(work.location)}</strong><span>${published(work.description)}</span><span>Inicio: ${published(work.startDate)} · Fin: ${published(work.endDate)}</span><span>Afectación: ${impact}</span><small>${work.isNew ? "Obra nueva · " : ""}${selectedResult.status === DATA_STATUS.STALE ? "⚠ Dato desactualizado · " : ""}${published(work.publishedAt ?? selectedResult.publishedAt)} · ${published(selectedResult.source)}</small>`;
-    details.append(item);
-  });
-}
-
-function formatDistance(distanceKm) {
-  return distanceKm < 1 ? `${Math.round(distanceKm * 1000)} m` : `${distanceKm.toFixed(1)} km`;
-}
-
-function formatAirValues(values) {
-  return Object.entries(values ?? {}).map(([key, value]) => {
-    if (value && typeof value === "object") return `${key}: ${value.value ?? "—"}${value.unit ? ` ${value.unit}` : ""}`;
-    return `${key}: ${value}`;
-  }).join(" · ");
-}
-
-function renderAirDetails(selectedResult) {
-  const details = document.querySelector("#air-details");
-  details.replaceChildren();
-  details.hidden = !isLayerActive("air") || !selectedResult?.observations?.length;
-  if (details.hidden) return;
-  selectedResult.observations.forEach((station) => {
-    const presentation = describeAirCategory(station.category, language);
-    const item = document.createElement("article");
-    item.className = `air-station air-${presentation.id ?? "unknown"}`;
-    const name = document.createElement("strong");
-    name.textContent = station.name;
-    const categoryLine = document.createElement("span");
-    categoryLine.className = "air-category";
-    const icon = document.createElement("span");
-    icon.className = "air-category-icon";
-    icon.setAttribute("aria-hidden", "true");
-    icon.textContent = presentation.icon;
-    const label = document.createElement("span");
-    const indexText = station.index !== null && station.index !== undefined && station.index !== ""
-      ? ` · índice ${station.index}`
-      : "";
-    label.textContent = `${presentation.text}${indexText}`;
-    categoryLine.append(icon, label);
-    const values = document.createElement("span");
-    const reference = station.isReference ? ` · estación cercana (${formatDistance(station.distanceKm)}) · zona de referencia` : "";
-    values.textContent = `${formatAirValues(station.values) || "Valores no publicados"}${reference}`;
-    const meta = document.createElement("small");
-    const determinants = station.determinants?.length ? `Determinan la categoría: ${station.determinants.join(", ")}` : null;
-    const tableVersion = station.tableVersion ? `Tabla ${station.tableVersion}` : null;
-    const extra = [determinants, tableVersion, station.provenance, ...(station.limitations ?? [])].filter(Boolean).join(" · ");
-    meta.textContent = `${selectedResult.status === DATA_STATUS.STALE ? "⚠ Dato desactualizado · " : ""}${station.observedAt ?? selectedResult.publishedAt ?? "sin hora publicada"} · ${selectedResult.source ?? "Fuente canónica no publicada"}${extra ? ` · ${extra}` : ""}`;
-    item.append(name, categoryLine, values, meta);
-    details.append(item);
-  });
-}
-
-function renderTrafficDetails(selectedResult) {
-  const details = document.querySelector("#traffic-details");
-  details.replaceChildren();
-  details.hidden = !isLayerActive("traffic") || !selectedResult?.observations?.length;
-  if (details.hidden) return;
-  selectedResult.observations.forEach((tramo) => {
-    const item = document.createElement("article");
-    item.className = `traffic-tramo traffic-${tramo.state}`;
-    item.innerHTML = `<strong>${tramo.name}</strong><span>Estado: ${tramo.state}</span><small>${selectedResult.status === DATA_STATUS.STALE ? "⚠ Dato desactualizado · " : ""}${selectedResult.publishedAt ?? "sin hora publicada"} · ${selectedResult.source ?? "Fuente canónica no publicada"}</small>`;
-    details.append(item);
-  });
-}
 
 async function refreshAir() {
   try {
@@ -441,8 +420,7 @@ async function refreshAir() {
   } catch {
     if (!airResult) airResult = { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null };
   }
-  const selected = store.read();
-  if (selected) render(selected);
+  renderSummaryCards();
   renderMapLayer("air");
 }
 
@@ -453,8 +431,7 @@ async function refreshTraffic() {
   } catch {
     if (!trafficResult) trafficResult = { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null };
   }
-  const selected = store.read();
-  if (selected) render(selected);
+  renderSummaryCards();
   renderMapLayer("traffic");
 }
 
@@ -465,26 +442,9 @@ async function refreshWorks() {
   } catch {
     if (!worksResult) worksResult = { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null };
   }
-  const selected = store.read();
-  if (selected) render(selected);
+  renderSummaryCards();
   renderMapLayer("works");
 }
-
-function renderBicingDetails(selectedResult) {
-  const details = document.querySelector("#bicing-details");
-  details.replaceChildren();
-  details.hidden = !isLayerActive("bicing") || !selectedResult?.observations?.length;
-  if (details.hidden) return;
-  selectedResult.observations.forEach((station) => {
-    const item = document.createElement("article");
-    item.className = "bicing-station";
-    item.innerHTML = `<strong>${station.name}</strong><span>${station.mechanicalBikes} mecánicas · ${station.electricBikes} eléctricas · ${station.docksAvailable} anclajes</span><small>${selectedResult.publishedAt ?? "sin hora publicada"} · ${selectedResult.source ?? "Fuente canónica no publicada"}</small>`;
-    details.append(item);
-  });
-}
-
-const DETAIL_RENDERERS = { bicing: renderBicingDetails, air: renderAirDetails, traffic: renderTrafficDetails, works: renderWorksDetails };
-const LAYER_FILTERS = { bicing: filterBicingObservationsByBarrio, air: filterAirObservationsByBarrio, traffic: filterTrafficObservationsByBarrio, works: filterWorksObservationsByBarrio };
 
 // ---------- Capas en el mapa: toda la Capa, agrupada; lo de fuera del barrio elegido, atenuado ----------
 // La agrupación está en src/marker-clusters.js; aquí solo se dibuja.
@@ -550,7 +510,7 @@ function singleMarker(layer, group, result, barrio) {
     // Si el barrio no tiene estación, la más cercana es su zona de referencia (como en el panel).
     const reference = barrio && filterAirObservationsByBarrio(result, barrio).observations.find((station) => station.isReference);
     const isReference = reference && (reference.stationId ?? reference.name) === (observation.stationId ?? observation.name);
-    const label = `${observation.name}: ${presentation.text}${isReference ? ` · zona de referencia, a ${formatDistance(reference.distanceKm)}` : ""}`;
+    const label = `${observation.name}: ${presentation.text}${isReference ? ` · ${t("card.air.referenceTag", { distance: formatDistance(reference.distanceKm, language) })}` : ""}`;
     const button = markerButton(`marker-air air-${presentation.id ?? "unknown"}`, group, label, barrio);
     button.append(markerSpan("marker-text", presentation.icon));
     return button;
@@ -742,8 +702,7 @@ async function refreshBicing() {
   } catch {
     if (!bicingResult) bicingResult = { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: null };
   }
-  const selected = store.read();
-  if (selected) render(selected);
+  renderSummaryCards();
   renderMapLayer("bicing");
 }
 
@@ -772,8 +731,8 @@ async function loadAllLayers() {
       if (layer === "works") worksResult = unavailable;
     }
   }));
-  const selected = store.read();
-  if (selected) render(selected);
+  renderSummaryCards();
+  updateExportElements();
 }
 
 // ---------- Mapa: polígonos, vista (zoom, desplazamiento, encuadre) y selección ----------
@@ -1188,9 +1147,7 @@ async function setLayerActive(layer, active) {
     clearInterval(bicingTimer);
     bicingTimer = null;
   }
-  const barrio = barrios.find((item) => item.id === store.read());
-  const result = resultFor(layer);
-  DETAIL_RENDERERS[layer](barrio && result ? LAYER_FILTERS[layer](result, barrio) : null);
+  renderSummaryCards();
   renderMapLayer(layer);
 }
 

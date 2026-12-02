@@ -401,8 +401,7 @@ test("la descarga de la imagen es pública y el gráfico visible usa la misma fo
   const page = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
   const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-  const exportStart = page.indexOf("export-panel");
-  const exportPanel = page.slice(exportStart, page.indexOf("</section>", exportStart));
+  const exportPanel = page.slice(page.indexOf('id="tabpanel-export"'), page.indexOf('id="tabpanel-alerts"'));
 
   assert.match(page, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
   assert.match(exportPanel, /id="export-image"[^>]*type="button"/);
