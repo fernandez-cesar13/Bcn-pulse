@@ -71,6 +71,10 @@
 
           <div id="tabpanel-history" class="tabpanel" role="tabpanel" aria-labelledby="tab-history" tabindex="0" hidden>
             <p id="history-note" class="hint" data-i18n="history.note">Sin interpolaciones: los huecos de datos se mantienen visibles.</p>
+            <div id="history-element" class="history-element" hidden>
+              <button id="history-back" class="link-button" type="button"></button>
+              <h3 id="history-element-title" class="tab-title"></h3>
+            </div>
             <div id="history-grid" class="history-grid"></div>
           </div>
 
@@ -113,6 +117,25 @@
               <p id="reactivation-note" class="hint" aria-live="polite"></p>
             </details>
           </div>
+        </section>
+
+        <!-- Ficha de un elemento: sustituye la vista del barrio (o la bienvenida) mientras está abierta. -->
+        <section id="element-view" class="element-view" hidden aria-labelledby="element-title">
+          <button id="element-back" class="link-button" type="button"></button>
+          <div class="element-head">
+            <span id="element-icon" class="card-icon"></span>
+            <div class="element-head-text">
+              <p id="element-layer" class="eyebrow"></p>
+              <h2 id="element-title"></h2>
+            </div>
+            <span id="element-status" class="status-pill"></span>
+          </div>
+          <p id="element-note" class="card-note" hidden></p>
+          <dl id="element-rows" class="element-rows"></dl>
+          <p id="element-barrio" class="element-barrio"></p>
+          <p id="element-provenance" class="card-foot"></p>
+          <button id="element-history" class="button button-secondary" type="button" data-i18n="detail.history">Ver histórico de este elemento</button>
+          <p id="element-history-note" class="hint" hidden></p>
         </section>
 
         <section class="panel-section layers" aria-labelledby="layers-title">

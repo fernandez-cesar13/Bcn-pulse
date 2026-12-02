@@ -1,15 +1,22 @@
 // Pestaña Ahora: una tarjeta por Capa a partir del Resumen de barrio (createNeighborhoodSummary).
+// Cada elemento de la lista lleva su observación, para abrir su ficha.
 // Solo da forma a lo que ya calcula el resumen: no inventa agregados nuevos.
 import { DATA_STATUS, TRAFFIC_STATES, describeAirCategory } from "./domain.js";
 import { translate } from "./i18n.js";
 
 const STATUS_ICONS = { updated: "✓", stale: "⚠", unavailable: "✕", loading: "…" };
 
-function cardStatus(data, loading) {
+function cardStatus(status, loading) {
   if (loading) return "loading";
-  if (data.status === DATA_STATUS.STALE) return "stale";
-  if (data.status === DATA_STATUS.UNAVAILABLE) return "unavailable";
+  if (status === DATA_STATUS.STALE) return "stale";
+  if (status === DATA_STATUS.UNAVAILABLE) return "unavailable";
   return "updated";
+}
+
+// Frescura de una Capa (actualizada, desactualizada, no disponible o cargando), con icono y texto.
+export function describeFreshness(status, { loading = false, language = "es" } = {}) {
+  const id = cardStatus(status, loading);
+  return { id, icon: STATUS_ICONS[id], text: translate(language, `card.status.${id}`) };
 }
 
 // La hora publicada por la fuente, en la hora de Barcelona.
@@ -29,7 +36,7 @@ function airItem(station, t, language) {
   const presentation = describeAirCategory(station.category, language);
   const parts = [presentation.text];
   if (station.isReference) parts.push(t("card.air.referenceTag", { distance: formatDistance(station.distanceKm, language) }));
-  return { name: station.name, meta: parts.join(" · ") };
+  return { name: station.name, meta: parts.join(" · "), observation: station };
 }
 
 const LAYER_CONTENT = {
@@ -44,7 +51,8 @@ const LAYER_CONTENT = {
           work.description ?? t("card.works.descriptionMissing"),
           t("card.works.dates", { start: work.startDate ?? missing, end: work.endDate ?? missing }),
           t("card.works.impact", { impact: work.impacts?.length ? work.impacts.join(" · ") : missing })
-        ].filter(Boolean).join(" · ")
+        ].filter(Boolean).join(" · "),
+        observation: work
       }))
     };
   },
@@ -53,7 +61,7 @@ const LAYER_CONTENT = {
     return {
       main: t("card.traffic.main", { count: data.total }),
       aggregate: t("card.traffic.aggregate", { counts: counts.join(" · ") }),
-      items: data.observations.map((tramo) => ({ name: tramo.name, meta: t(`traffic.${tramo.state}`) }))
+      items: data.observations.map((tramo) => ({ name: tramo.name, meta: t(`traffic.${tramo.state}`), observation: tramo }))
     };
   },
   air(data, t, language) {
@@ -77,7 +85,8 @@ const LAYER_CONTENT = {
       aggregate: t("card.bicing.aggregate", { count: data.stationCount }),
       items: data.observations.map((station) => ({
         name: station.name,
-        meta: t("card.bicing.item", { mechanical: station.mechanicalBikes, electric: station.electricBikes, docks: station.docksAvailable })
+        meta: t("card.bicing.item", { mechanical: station.mechanicalBikes, electric: station.electricBikes, docks: station.docksAvailable }),
+        observation: station
       }))
     };
   }
@@ -106,12 +115,13 @@ function provenance(data, t, language) {
 export function describeSummaryCard(summary, layer, { active = false, loading = false, language = "es" } = {}) {
   const t = (key, values) => translate(language, key, values);
   const data = summary[layer] ?? {};
-  const status = cardStatus(data, loading);
+  const freshness = describeFreshness(data.status, { loading, language });
+  const status = freshness.id;
   const content = contentFor(layer, data, status, t, language);
   return {
     layer,
     title: t(`chip.${layer}`),
-    status: { id: status, icon: STATUS_ICONS[status], text: t(`card.status.${status}`) },
+    status: freshness,
     main: content.main,
     aggregate: content.aggregate ?? null,
     note: content.note ?? null,

@@ -97,7 +97,8 @@ export function createHistoricalStore({ persistence = null } = {}) {
   };
 }
 
-function historyIdentity(layer, observation) {
+// Identidad con la que el histórico agrupa las observaciones de un mismo elemento (estación, Tramo u obra).
+export function historyIdentity(layer, observation) {
   if (layer === "bicing") return observation.stationId ?? observation.station_id ?? observation.id ?? observation.name;
   if (layer === "air") return observation.stationId ?? observation.station_id ?? observation.id ?? observation.name;
   if (layer === "traffic") return observation.tramoId ?? observation.tramo_id ?? observation.segmentId ?? observation.segment_id ?? observation.name;

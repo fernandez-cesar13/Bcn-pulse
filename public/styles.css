@@ -1,7 +1,7 @@
 ﻿/*
   BCN Pulse · sistema visual A, "cartográfica clara".
   Secciones: tokens · base · barra superior · layout · panel · formularios y botones ·
-  vista del barrio y pestañas · Ahora · Alertas · histórico · exportación · mapa · marcadores · páginas secundarias · móvil · movimiento reducido.
+  vista del barrio y pestañas · Ahora · ficha de elemento · Alertas · histórico · exportación · mapa · marcadores · páginas secundarias · móvil · movimiento reducido.
 */
 
 /* ---------- Tokens ---------- */
@@ -605,20 +605,96 @@ details.fold summary {
 }
 
 .item-list li {
-  display: grid;
-  gap: 2px;
-  padding: 8px 0;
   border-top: 1px solid var(--line);
   font-size: 14px;
 }
 
-.item-list li span { color: var(--muted); }
+/* Cada elemento de la lista abre su ficha. */
+.item-button {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: var(--target);
+  padding: 8px 4px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.item-button:hover { background: var(--surface); }
+.item-button span { color: var(--muted); }
 
 .button-small {
   justify-self: start;
   min-height: 36px;
   padding: 6px 12px;
   font-size: 14px;
+}
+
+/* ---------- Ficha de elemento ---------- */
+.element-view {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* Enlace con aspecto de texto: "← Volver a {Barrio}" y "← Histórico de todo {Barrio}". */
+.link-button {
+  justify-self: start;
+  min-height: var(--target);
+  padding: 0 4px;
+  margin-left: -4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.link-button:hover { text-decoration: underline; }
+
+.element-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.element-head-text {
+  display: grid;
+  min-width: 0;
+}
+
+.element-head-text .eyebrow { margin: 0; }
+.element-head h2 { margin: 0; font-size: 20px; line-height: 1.25; }
+
+.element-rows {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 12px;
+  margin: 0;
+}
+
+.element-rows dt,
+.element-rows dd {
+  margin: 0;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+
+.element-rows dt { color: var(--muted); }
+.element-rows dd { font-weight: 700; text-align: right; }
+
+.element-barrio { margin: 0; font-weight: 650; }
+.element-view .button { justify-self: start; }
+
+.history-element {
+  display: grid;
+  gap: 2px;
 }
 
 /* ---------- Pestaña Alertas ---------- */
@@ -698,6 +774,15 @@ details.fold .form { margin-top: 4px; }
   padding-left: 10px;
   border-left: 3px solid var(--accent-soft);
 }
+
+.history-events {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.history-events time { font-weight: 700; color: var(--ink); }
 
 .history-gap { color: var(--warn); }
 
@@ -1046,6 +1131,12 @@ details.fold .form { margin-top: 4px; }
 .map-marker.is-outside:hover,
 .map-marker.is-outside:focus-visible { opacity: 1; }
 
+/* Elemento con la ficha abierta: más grande, con borde de acento, encima del resto y sin atenuar.
+   Se distingue del foco, que es un anillo separado por un hueco blanco. */
+.map-marker.is-open { --size: 36px; z-index: 1; opacity: 1; }
+.map-marker.is-open .marker-shape { border: 3px solid var(--accent); }
+.map-marker.is-open:focus-visible .marker-shape { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink); }
+
 /* Tramos: además del color, un trazo distinto por estado (continuo, guion largo, guion corto, punteado). */
 .traffic-tramo-line { outline: none; }
 
@@ -1069,6 +1160,10 @@ details.fold .form { margin-top: 4px; }
 .traffic-tramo-line:hover .traffic-line,
 .traffic-tramo-line:focus-visible .traffic-line { stroke-width: 7; }
 .traffic-tramo-line:focus-visible { opacity: 1; }
+.traffic-tramo-line.is-open { opacity: 1; }
+.traffic-tramo-line.is-open .traffic-line { stroke-width: 8; }
+.traffic-tramo-line.is-open .traffic-hit { stroke: var(--accent); stroke-opacity: .35; }
+.traffic-tramo-line { cursor: pointer; }
 
 .traffic-fluido { color: var(--traffic-fluido); }
 .traffic-line.traffic-fluido { stroke: var(--traffic-fluido); }
