@@ -4,6 +4,7 @@ import { centerMapViewport, requestApproximateLocation } from "../src/location.j
 import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, buildChartImage, renderHistoryChart, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio, findBarrioAt } from "../src/domain.js";
 import { createLanguageStore, translate } from "../src/i18n.js";
 import { applyStoredLayerSelection, createLayerSelectionStore } from "../src/layer-selection.js";
+import { SHEET_STATES, dragSheetHeight, lowerSheet, raiseSheet, settleSheet } from "../src/bottom-sheet.js";
 
 const store = createSelectionStore();
 const languageStore = createLanguageStore();
@@ -165,13 +166,14 @@ function render(id, isRemembered = false) {
   const barrio = barrios.find((item) => item.id === id);
   if (!barrio) return;
   select.value = barrio.id;
-  document.querySelector("#map-label").textContent = barrio.name;
   document.querySelector("#selected-name").textContent = barrio.name;
   document.querySelector("#selected-district").textContent = barrio.district;
   document.querySelector("#geometry-version").textContent = `Geometría ${barrio.geometryVersion}`;
   document.querySelector("#geometry-version").title = `Fuente: ${barrio.geometrySource}`;
   document.querySelector("#remembered").textContent = isRemembered ? "Tu última selección se ha recuperado en este dispositivo." : "Selección guardada solo en este dispositivo.";
   summary.hidden = false;
+  document.querySelector("#welcome").hidden = true;
+  document.querySelector("#export").hidden = false;
   document.querySelector("#data-grid").replaceChildren(...layers.map(([name, layer]) => {
     const card = document.createElement("article");
     card.className = "data-card unavailable";
@@ -609,6 +611,7 @@ select.addEventListener("change", () => {
   clearDeviceLocation();
   store.write(select.value);
   render(select.value);
+  revealPanel();
   loadAllLayers();
 });
 
@@ -719,6 +722,7 @@ document.querySelector("#locate").addEventListener("click", async () => {
     if (!barrio) return;
     store.write(barrio.id);
     render(barrio.id);
+    revealPanel();
     loadAllLayers();
   } finally {
     if (requestId === locationRequestId) button.disabled = false;
@@ -781,6 +785,66 @@ for (const id of ["#export-element", "#export-from", "#export-to"]) {
     if (barrio) renderExportPreview(barrio);
   });
 }
+
+// Mobile bottom sheet: two buttons and a draggable handle move it between peek, half and full.
+const panel = document.querySelector("#panel");
+const sheetHandle = document.querySelector("#sheet-handle");
+const sheetUp = document.querySelector("#sheet-up");
+const sheetDown = document.querySelector("#sheet-down");
+// Same breakpoint as the "Móvil" section of styles.css: change both together.
+const mobileLayout = matchMedia("(max-width: 767px)");
+let sheetDrag = null;
+
+function setSheet(state) {
+  panel.dataset.sheet = state;
+  sheetUp.setAttribute("aria-disabled", String(state === raiseSheet(state)));
+  sheetDown.setAttribute("aria-disabled", String(state === lowerSheet(state)));
+}
+
+const isActiveSheetDrag = (event) => sheetDrag?.pointerId === event.pointerId;
+
+function revealPanel() {
+  if (mobileLayout.matches && panel.dataset.sheet === SHEET_STATES[0]) setSheet(raiseSheet(SHEET_STATES[0]));
+}
+
+// The heights live in the CSS; measure them while transitions are off (the panel is being dragged).
+function measureSheetHeights() {
+  const current = panel.dataset.sheet;
+  const heights = {};
+  for (const state of SHEET_STATES) {
+    panel.dataset.sheet = state;
+    heights[state] = panel.getBoundingClientRect().height;
+  }
+  panel.dataset.sheet = current;
+  return heights;
+}
+
+function finishSheetDrag(event) {
+  if (!isActiveSheetDrag(event)) return;
+  const { height, heights } = sheetDrag;
+  sheetDrag = null;
+  panel.style.height = "";
+  panel.classList.remove("dragging");
+  setSheet(settleSheet(height, heights));
+}
+
+sheetUp.addEventListener("click", () => setSheet(raiseSheet(panel.dataset.sheet)));
+sheetDown.addEventListener("click", () => setSheet(lowerSheet(panel.dataset.sheet)));
+sheetHandle.addEventListener("pointerdown", (event) => {
+  if (!mobileLayout.matches) return;
+  panel.classList.add("dragging");
+  const height = panel.getBoundingClientRect().height;
+  sheetDrag = { pointerId: event.pointerId, startY: event.clientY, startHeight: height, height, heights: measureSheetHeights() };
+  sheetHandle.setPointerCapture(event.pointerId);
+});
+sheetHandle.addEventListener("pointermove", (event) => {
+  if (!isActiveSheetDrag(event)) return;
+  sheetDrag.height = dragSheetHeight({ ...sheetDrag, currentY: event.clientY }, sheetDrag.heights);
+  panel.style.height = `${sheetDrag.height}px`;
+});
+sheetHandle.addEventListener("pointerup", finishSheetDrag);
+sheetHandle.addEventListener("pointercancel", finishSheetDrag);
+setSheet(panel.dataset.sheet);
 
 const previous = store.read();
 if (previous) {

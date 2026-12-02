@@ -401,13 +401,14 @@ test("la descarga de la imagen es pública y el gráfico visible usa la misma fo
   const page = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
   const styles = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
   const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-  const exportPanel = page.slice(page.indexOf("export-panel"), page.indexOf("id=\"history\""));
+  const exportStart = page.indexOf("export-panel");
+  const exportPanel = page.slice(exportStart, page.indexOf("</section>", exportStart));
 
   assert.match(page, /<meta name="viewport" content="width=device-width, initial-scale=1">/);
   assert.match(exportPanel, /id="export-image"[^>]*type="button"/);
   assert.match(exportPanel, /id="export-preview"/);
   assert.doesNotMatch(exportPanel, /password|registro|authorization/i);
-  assert.match(styles, /@media\(max-width:760px\).*export-actions\{flex-wrap:wrap\}/);
+  assert.match(styles, /\.export-actions\s*\{[^}]*flex-wrap:\s*wrap/);
   assert.match(app, /buildChartImage\(/);
   assert.match(app, /renderHistoryChart\(/);
   assert.doesNotMatch(app, /authorization|Bearer /);
