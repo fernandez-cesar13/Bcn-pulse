@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { findBarrioAt } from "../src/domain.js";
 import { barrios } from "../src/fixtures/barrios.js";
-import { createMapProjection } from "../src/map.js";
-import { centerMapViewport, requestApproximateLocation } from "../src/location.js";
+import { createMapProjection, fitBounds, mapToScreen } from "../src/map-view.js";
+import { deviceLocationBounds, requestApproximateLocation } from "../src/location.js";
 
 test("una posición en la Sagrada Família identifica ese Barrio", () => {
   const barrio = findBarrioAt({ longitude: 2.174356, latitude: 41.403629 });
@@ -23,24 +23,28 @@ test("una posición en el Raval identifica ese Barrio y no otro", () => {
   assert.equal(barrio?.name, "el Raval");
 });
 
-test("una ubicación concedida centra el mapa en la posición recibida", () => {
+function frameDevice(position) {
   const projection = createMapProjection(barrios);
-  const [x, y, width, height] = centerMapViewport({ longitude: 2.17, latitude: 41.385 }, projection).split(" ").map(Number);
+  const bounds = deviceLocationBounds(position, projection);
+  const viewport = { width: 800, height: 600 };
+  const view = fitBounds(bounds, viewport);
+  return { bounds, view, center: mapToScreen(view, projection.project([position.longitude, position.latitude])) };
+}
 
-  assert.equal(width, 25);
-  assert.equal(height, 25);
-  assert.equal(x + width / 2, 66.96575913373204);
-  assert.equal(y + height / 2, 55.06948607413913);
+test("una ubicación concedida centra el mapa en la posición recibida", () => {
+  const { bounds, center } = frameDevice({ longitude: 2.17, latitude: 41.385 });
+
+  assert.equal(bounds.maxX - bounds.minX, 1500);
+  assert.equal(bounds.maxY - bounds.minY, 1500);
+  assert.ok(Math.abs(center.x - 400) < 1e-9 && Math.abs(center.y - 300) < 1e-9, `${center.x},${center.y}`);
 });
 
 test("otra posición recibida queda en el centro de su propia ventana", () => {
-  const projection = createMapProjection(barrios);
-  const [x, y, width, height] = centerMapViewport({ longitude: 2.174356, latitude: 41.403629 }, projection).split(" ").map(Number);
+  const first = frameDevice({ longitude: 2.17, latitude: 41.385 });
+  const second = frameDevice({ longitude: 2.174356, latitude: 41.403629 });
 
-  assert.equal(width, 25);
-  assert.equal(height, 25);
-  assert.equal(x + width / 2, 69.44482129872499);
-  assert.equal(y + height / 2, 42.75353025526236);
+  assert.notDeepEqual(second.view, first.view);
+  assert.ok(Math.abs(second.center.x - 400) < 1e-9 && Math.abs(second.center.y - 300) < 1e-9);
 });
 
 test("la solicitud de ubicación solo ocurre al pedirla y devuelve la posición concedida", async () => {

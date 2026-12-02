@@ -1,9 +1,10 @@
-const LOCATION_VIEW_SIZE = 25;
+// Lado del cuadrado que se encuadra alrededor de una ubicación fuera de los barrios, en metros.
+const LOCATION_VIEW_METERS = 1500;
 
-export function centerMapViewport(position, projection) {
+export function deviceLocationBounds(position, projection) {
   const { x, y } = projection.project([position.longitude, position.latitude]);
-  const half = LOCATION_VIEW_SIZE / 2;
-  return `${x - half} ${y - half} ${LOCATION_VIEW_SIZE} ${LOCATION_VIEW_SIZE}`;
+  const half = LOCATION_VIEW_METERS / 2;
+  return { minX: x - half, minY: y - half, maxX: x + half, maxY: y + half };
 }
 
 export function requestApproximateLocation(geolocation) {

@@ -1,6 +1,6 @@
 import { barrios } from "../src/fixtures/barrios.js";
-import { createMapProjection } from "../src/map.js";
-import { centerMapViewport, requestApproximateLocation } from "../src/location.js";
+import { createMapProjection, fitBounds, geometryBounds, interpolateView, ringsFor, isTap, labelAnchor, labelLevel, panBy, screenToMap, viewBoxFor, zoomAt, zoomLimits } from "../src/map-view.js";
+import { deviceLocationBounds, requestApproximateLocation } from "../src/location.js";
 import { createSelectionStore, createPublicDataSeam, DATA_STATUS, describeDataStatus, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, buildChartImage, renderHistoryChart, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio, findBarrioAt } from "../src/domain.js";
 import { createLanguageStore, translate } from "../src/i18n.js";
 import { applyStoredLayerSelection, createLayerSelectionStore } from "../src/layer-selection.js";
@@ -24,8 +24,6 @@ function applyLanguage() {
   document.title = t("app.title");
   renderLocationCopy();
 }
-const CITY_VIEWBOX = "0 0 100 100";
-const MAP_FRAME = { left: 12, top: 8, width: 76, height: 84 };
 let locationRequestId = 0;
 let locationCopy = null;
 let mapCenteredOnDevice = false;
@@ -381,9 +379,7 @@ function renderWorks(selectedResult) {
     if (work.latitude === null || work.longitude === null) return;
     const marker = document.createElement("button");
     marker.className = "work-marker";
-    const position = mapProjection.project([work.longitude, work.latitude]);
-    marker.style.left = `${position.x}%`;
-    marker.style.top = `${position.y}%`;
+    placeOnMap(marker, [work.longitude, work.latitude]);
     marker.textContent = work.isNew ? "N" : "•";
     marker.title = `${published(work.location)}: ${published(work.description)}`;
     marker.setAttribute("aria-label", marker.title);
@@ -440,9 +436,7 @@ function renderAirMarkers(selectedResult) {
     const marker = document.createElement("button");
     marker.type = "button";
     marker.className = `air-marker air-${presentation.id ?? "unknown"}`;
-    const position = mapProjection.project([station.longitude, station.latitude]);
-    marker.style.left = `${position.x}%`;
-    marker.style.top = `${position.y}%`;
+    placeOnMap(marker, [station.longitude, station.latitude]);
     marker.textContent = presentation.icon;
     const accessible = `${station.name}: ${presentation.text}${station.isReference ? ` · zona de referencia, a ${formatDistance(station.distanceKm)}` : ""}`;
     marker.title = accessible;
@@ -525,9 +519,9 @@ function renderBicingMarkers(result, selectedResult = result) {
   });
   const groups = new Map();
   result.observations.forEach((station) => {
-    const position = mapProjection.project([station.longitude, station.latitude]);
-    const left = Math.round(position.x);
-    const top = Math.round(position.y);
+    const position = percentOnMap([station.longitude, station.latitude]);
+    const left = Math.round(position.left);
+    const top = Math.round(position.top);
     const key = `${left},${top}`;
     groups.set(key, [...(groups.get(key) ?? []), station]);
   });
@@ -589,30 +583,300 @@ async function loadAllLayers() {
   if (selected) render(selected);
 }
 
+// ---------- Mapa: polígonos, vista (zoom, desplazamiento, encuadre) y selección ----------
+// La lógica de la vista está en src/map-view.js; aquí solo se conecta con el DOM.
+const SVG_NS = "http://www.w3.org/2000/svg";
+const mapElement = document.querySelector("#map");
+const mapWorld = document.querySelector("#map-world");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const CITY_PADDING_PX = 16;
+const FRAME_PADDING_PX = 32;
+const BUTTON_ZOOM_FACTOR = 1.8;
+const WHEEL_ZOOM_RATE = 0.002;
+const FRAME_DURATION_MS = 380;
+const BUTTON_ZOOM_DURATION_MS = 260;
+const SHEET_SETTLE_TIMEOUT_MS = 400;
+const barrioShapes = new Map();
+const cityBounds = { minX: 0, minY: 0, maxX: mapProjection.width, maxY: mapProjection.height };
+let viewport = null;
+let view = null;
+let baseCityView = null;
+let viewAnimation = 0;
+let selectedBarrioId = null;
+let shownLabels = null;
+
+function percentOnMap(coordinate) {
+  const { x, y } = mapProjection.project(coordinate);
+  return { left: x / mapProjection.width * 100, top: y / mapProjection.height * 100 };
+}
+
+function placeOnMap(element, coordinate) {
+  const { left, top } = percentOnMap(coordinate);
+  element.style.left = `${left}%`;
+  element.style.top = `${top}%`;
+}
+
 function drawOfficialMap() {
   const svg = document.querySelector("#barrio-map");
-  const ringsFor = (geometry) => geometry.type === "Polygon" ? geometry.coordinates : geometry.coordinates.flat();
-  barrios.forEach(({ geometry, name }) => ringsFor(geometry).forEach((ring) => {
-    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
-    path.setAttribute("d", `M ${ring.map((coordinate) => {
+  barrios.forEach((barrio) => {
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", ringsFor(barrio.geometry).map((ring) => `M${ring.map((coordinate) => {
       const position = mapProjection.project(coordinate);
-      return `${position.x.toFixed(2)},${position.y.toFixed(2)}`;
-    }).join(" L ")} Z`);
-    path.setAttribute("aria-label", name);
+      return `${position.x.toFixed(1)},${position.y.toFixed(1)}`;
+    }).join("L")}Z`).join(""));
+    path.setAttribute("class", "barrio");
+    path.setAttribute("fill-rule", "evenodd");
+    path.dataset.id = barrio.id;
+    const title = document.createElementNS(SVG_NS, "title");
+    title.textContent = `${barrio.name} · ${barrio.district}`;
+    path.append(title);
     svg.append(path);
-  }));
+    barrioShapes.set(barrio.id, {
+      path,
+      bounds: geometryBounds(barrio.geometry, mapProjection),
+      anchor: labelAnchor(barrio.geometry, mapProjection)
+    });
+  });
 }
 drawOfficialMap();
 
-select.addEventListener("change", () => {
-  if (!select.value) return;
+const districtAnchors = [...new Set(barrios.map((barrio) => barrio.district))].map((district) => {
+  const anchors = barrios.filter((barrio) => barrio.district === district).map((barrio) => barrioShapes.get(barrio.id).anchor);
+  return {
+    name: district,
+    anchor: {
+      x: anchors.reduce((sum, anchor) => sum + anchor.x, 0) / anchors.length,
+      y: anchors.reduce((sum, anchor) => sum + anchor.y, 0) / anchors.length
+    }
+  };
+});
+
+// Distritos a escala de ciudad, barrios al acercarse y el barrio elegido siempre rotulado.
+function renderMapLabels() {
+  const level = labelLevel(view, baseCityView);
+  shownLabels = `${level}|${selectedBarrioId}`;
+  const label = (text, anchor, className) => {
+    const element = document.createElement("span");
+    element.className = `map-label ${className}`;
+    element.textContent = text;
+    element.style.left = `${anchor.x / mapProjection.width * 100}%`;
+    element.style.top = `${anchor.y / mapProjection.height * 100}%`;
+    return element;
+  };
+  const labels = level === "districts"
+    ? districtAnchors.map(({ name, anchor }) => label(name, anchor, "map-label-district"))
+    : barrios.filter((barrio) => barrio.id !== selectedBarrioId).map((barrio) => label(barrio.name, barrioShapes.get(barrio.id).anchor, ""));
+  const selected = barrios.find((barrio) => barrio.id === selectedBarrioId);
+  if (selected) labels.push(label(selected.name, barrioShapes.get(selected.id).anchor, "map-label-selected"));
+  document.querySelector("#map-labels").replaceChildren(...labels);
+}
+
+function setView(next) {
+  view = next;
+  const viewBox = viewBoxFor(view, viewport);
+  for (const id of ["#barrio-map", "#traffic-segments"]) document.querySelector(id).setAttribute("viewBox", viewBox);
+  mapWorld.style.width = `${mapProjection.width / view.scale}px`;
+  mapWorld.style.height = `${mapProjection.height / view.scale}px`;
+  mapWorld.style.transform = `translate(${-view.x / view.scale}px, ${-view.y / view.scale}px)`;
+  if (shownLabels !== `${labelLevel(view, baseCityView)}|${selectedBarrioId}`) renderMapLabels();
+}
+
+function animateTo(target, duration = FRAME_DURATION_MS) {
+  cancelAnimationFrame(viewAnimation);
+  if (reducedMotion.matches || !view) {
+    setView(target);
+    return;
+  }
+  const from = view;
+  const start = performance.now();
+  const step = (now) => {
+    const progress = Math.min(1, (now - start) / duration);
+    const eased = 1 - (1 - progress) ** 3;
+    setView(progress === 1 ? target : interpolateView(from, target, eased, viewport));
+    if (progress < 1) viewAnimation = requestAnimationFrame(step);
+  };
+  viewAnimation = requestAnimationFrame(step);
+}
+
+// Lo que tapa el mapa (chips, controles y, en móvil, la hoja inferior): cada elemento con
+// data-map-cover="top|right|bottom|left" que se solapa con el mapa descuenta su parte.
+function mapInsets() {
+  const map = mapElement.getBoundingClientRect();
+  const insets = { top: 0, right: 0, bottom: 0, left: 0 };
+  for (const element of document.querySelectorAll("[data-map-cover]")) {
+    const box = element.getBoundingClientRect();
+    if (!box.width || !box.height) continue;
+    if (box.right <= map.left || box.left >= map.right || box.bottom <= map.top || box.top >= map.bottom) continue;
+    const side = element.dataset.mapCover;
+    if (side === "top") insets.top = Math.max(insets.top, box.bottom - map.top);
+    if (side === "right") insets.right = Math.max(insets.right, map.right - box.left);
+    if (side === "bottom") insets.bottom = Math.max(insets.bottom, map.bottom - box.top);
+    if (side === "left") insets.left = Math.max(insets.left, box.right - map.left);
+  }
+  return insets;
+}
+
+function framedView(bounds) {
+  return fitBounds(bounds, viewport, { insets: mapInsets(), padding: FRAME_PADDING_PX, limits: currentLimits() });
+}
+
+function cityView() {
+  return fitBounds(cityBounds, viewport, { insets: mapInsets(), padding: CITY_PADDING_PX });
+}
+
+// Los límites se miden sobre la ciudad entera en toda la zona del mapa; si la interfaz tapa parte
+// (la hoja a media altura), «Ver toda Barcelona» se aleja más y el límite lo acompaña.
+function currentLimits() {
+  return zoomLimits({ scale: Math.max(baseCityView.scale, cityView().scale) });
+}
+
+function measureViewport() {
+  const box = mapElement.getBoundingClientRect();
+  viewport = { width: Math.max(box.width, 1), height: Math.max(box.height, 1) };
+  // El nivel de rótulos se mide respecto a la ciudad entera en toda la zona del mapa.
+  baseCityView = fitBounds(cityBounds, viewport, { padding: CITY_PADDING_PX });
+}
+
+// Al cambiar el tamaño de la ventana, el punto del mapa que estaba en el centro sigue en el centro.
+new ResizeObserver(() => {
+  const previous = viewport;
+  measureViewport();
+  if (!view || !previous) return;
+  const center = screenToMap(view, { x: previous.width / 2, y: previous.height / 2 });
+  setView({ x: center.x - viewport.width / 2 * view.scale, y: center.y - viewport.height / 2 * view.scale, scale: view.scale });
+}).observe(mapElement);
+
+function freeCenter() {
+  const insets = mapInsets();
+  return { x: (insets.left + viewport.width - insets.right) / 2, y: (insets.top + viewport.height - insets.bottom) / 2 };
+}
+
+function localPoint(event) {
+  const box = mapElement.getBoundingClientRect();
+  return { x: event.clientX - box.left, y: event.clientY - box.top };
+}
+
+// Arrastre, pellizco y pulso. Un pulso sobre un polígono lo elige; si el puntero se desplaza, es un arrastre.
+const pointers = new Map();
+let gesture = null;
+
+function startGesture(barrioId) {
+  const points = [...pointers.values()];
+  if (points.length === 1) {
+    gesture = { kind: "pan", start: points[0], view, barrioId, moved: false };
+    return;
+  }
+  const [a, b] = points;
+  gesture = { kind: "pinch", limits: currentLimits(), distance: Math.hypot(a.x - b.x, a.y - b.y) || 1, middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, view };
+}
+
+mapElement.addEventListener("pointerdown", (event) => {
+  if (event.pointerType === "mouse" && event.button !== 0) return;
+  if (event.target.closest("button, a")) return;
+  cancelAnimationFrame(viewAnimation);
+  mapElement.setPointerCapture(event.pointerId);
+  pointers.set(event.pointerId, localPoint(event));
+  startGesture(event.target.closest(".barrio")?.dataset.id ?? null);
+});
+
+mapElement.addEventListener("pointermove", (event) => {
+  if (!pointers.has(event.pointerId) || !gesture) return;
+  pointers.set(event.pointerId, localPoint(event));
+  const points = [...pointers.values()];
+  if (gesture.kind === "pinch" && points.length >= 2) {
+    const [a, b] = points;
+    const middle = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const zoomed = zoomAt(gesture.view, Math.hypot(a.x - b.x, a.y - b.y) / gesture.distance, gesture.middle, gesture.limits);
+    setView(panBy(zoomed, middle.x - gesture.middle.x, middle.y - gesture.middle.y));
+    return;
+  }
+  if (gesture.kind !== "pan") return;
+  const [point] = points;
+  if (!gesture.moved && isTap(gesture.start, point)) return;
+  gesture.moved = true;
+  mapElement.classList.add("dragging");
+  setView(panBy(gesture.view, point.x - gesture.start.x, point.y - gesture.start.y));
+});
+
+function endPointer(event) {
+  if (!pointers.delete(event.pointerId)) return;
+  if (pointers.size) {
+    // Queda un dedo tras un pellizco: sigue como arrastre, nunca como pulso.
+    gesture = { kind: "pan", start: [...pointers.values()][0], view, barrioId: null, moved: true };
+    return;
+  }
+  const tapped = event.type === "pointerup" && gesture?.kind === "pan" && !gesture.moved ? gesture.barrioId : null;
+  gesture = null;
+  mapElement.classList.remove("dragging");
+  if (tapped) chooseBarrio(tapped);
+}
+
+mapElement.addEventListener("pointerup", endPointer);
+mapElement.addEventListener("pointercancel", endPointer);
+mapElement.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  cancelAnimationFrame(viewAnimation);
+  const pixelsPerDeltaUnit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.height : 1;
+  setView(zoomAt(view, Math.exp(-event.deltaY * pixelsPerDeltaUnit * WHEEL_ZOOM_RATE), localPoint(event), currentLimits()));
+}, { passive: false });
+
+document.querySelector("#zoom-in").addEventListener("click", () => animateTo(zoomAt(view, BUTTON_ZOOM_FACTOR, freeCenter(), currentLimits()), BUTTON_ZOOM_DURATION_MS));
+document.querySelector("#zoom-out").addEventListener("click", () => animateTo(zoomAt(view, 1 / BUTTON_ZOOM_FACTOR, freeCenter(), currentLimits()), BUTTON_ZOOM_DURATION_MS));
+document.querySelector("#zoom-city").addEventListener("click", () => animateTo(cityView()));
+
+function highlightBarrio(id) {
+  barrioShapes.get(selectedBarrioId)?.path.classList.remove("selected");
+  selectedBarrioId = id;
+  const shape = barrioShapes.get(id);
+  if (shape) {
+    shape.path.classList.add("selected");
+    // Al final del SVG, para que los bordes blancos de los vecinos no tapen el suyo.
+    shape.path.parentNode.append(shape.path);
+  }
+  if (view) renderMapLabels();
+}
+
+// En móvil, elegir un barrio puede subir la hoja: se encuadra cuando la hoja ya tiene su altura final.
+function afterSheetSettles(callback) {
+  let done = false;
+  const finish = () => {
+    if (done) return;
+    done = true;
+    panel.removeEventListener("transitionend", onEnd);
+    callback();
+  };
+  const onEnd = (event) => {
+    if (event.target === panel && event.propertyName === "height") finish();
+  };
+  panel.addEventListener("transitionend", onEnd);
+  setTimeout(finish, SHEET_SETTLE_TIMEOUT_MS);
+}
+
+// Vía común a las tres formas de elegir barrio: polígono, selector y ubicación.
+function selectBarrio(id) {
+  const sheetBefore = panel.dataset.sheet;
+  store.write(id);
+  render(id);
+  highlightBarrio(id);
+  revealPanel();
+  loadAllLayers();
+  const frame = () => {
+    if (selectedBarrioId === id) animateTo(framedView(barrioShapes.get(id).bounds));
+  };
+  if (panel.dataset.sheet !== sheetBefore) afterSheetSettles(frame);
+  else frame();
+}
+
+// Elegir a mano (polígono o selector) descarta una ubicación pedida o mostrada.
+function chooseBarrio(id) {
   locationRequestId += 1;
   document.querySelector("#locate").disabled = false;
   clearDeviceLocation();
-  store.write(select.value);
-  render(select.value);
-  revealPanel();
-  loadAllLayers();
+  selectBarrio(id);
+}
+
+select.addEventListener("change", () => {
+  if (select.value) chooseBarrio(select.value);
 });
 
 function rememberLayer(layer, active) {
@@ -664,30 +928,11 @@ function renderLocationCopy() {
   document.querySelector(".map-footnote").textContent = mapCenteredOnDevice ? t("location.footnote") : t("map.footnote");
 }
 
-function applyMapViewport(viewBox) {
-  for (const id of ["#barrio-map", "#traffic-segments"]) {
-    document.querySelector(id).setAttribute("viewBox", viewBox);
-  }
-  const [minX, minY, width, height] = viewBox.split(" ").map(Number);
-  for (const id of ["#bicing-markers", "#air-markers", "#works-markers", "#user-location"]) {
-    const layer = document.querySelector(id);
-    layer.style.inset = "auto";
-    layer.style.left = `${MAP_FRAME.left - (minX / width) * MAP_FRAME.width}%`;
-    layer.style.top = `${MAP_FRAME.top - (minY / height) * MAP_FRAME.height}%`;
-    layer.style.width = `${(100 / width) * MAP_FRAME.width}%`;
-    layer.style.height = `${(100 / height) * MAP_FRAME.height}%`;
-  }
-}
-
-function showDevicePosition(position) {
-  const projected = mapProjection.project([position.longitude, position.latitude]);
-  const dot = document.querySelector("#user-location-dot");
-  dot.style.left = `${projected.x}%`;
-  dot.style.top = `${projected.y}%`;
+// Muestra el punto del dispositivo; el encuadre lo decide quien llama (su barrio o la zona alrededor).
+function showDevicePosition(position, centered) {
+  placeOnMap(document.querySelector("#user-location-dot"), [position.longitude, position.latitude]);
   document.querySelector("#user-location").hidden = false;
-  document.querySelector(".city-label").hidden = true;
-  mapCenteredOnDevice = true;
-  applyMapViewport(centerMapViewport(position, mapProjection));
+  mapCenteredOnDevice = centered;
   renderLocationCopy();
 }
 
@@ -695,8 +940,6 @@ function clearDeviceLocation() {
   mapCenteredOnDevice = false;
   locationCopy = null;
   document.querySelector("#user-location").hidden = true;
-  document.querySelector(".city-label").hidden = false;
-  applyMapViewport(CITY_VIEWBOX);
   renderLocationCopy();
 }
 
@@ -718,12 +961,9 @@ document.querySelector("#locate").addEventListener("click", async () => {
     locationCopy = barrio
       ? { key: "location.identified", name: barrio.name }
       : { key: "location.outside" };
-    showDevicePosition(result);
-    if (!barrio) return;
-    store.write(barrio.id);
-    render(barrio.id);
-    revealPanel();
-    loadAllLayers();
+    showDevicePosition(result, !barrio);
+    if (barrio) selectBarrio(barrio.id);
+    else animateTo(framedView(deviceLocationBounds(result, mapProjection)));
   } finally {
     if (requestId === locationRequestId) button.disabled = false;
   }
@@ -846,10 +1086,17 @@ sheetHandle.addEventListener("pointerup", finishSheetDrag);
 sheetHandle.addEventListener("pointercancel", finishSheetDrag);
 setSheet(panel.dataset.sheet);
 
+measureViewport();
 const previous = store.read();
 if (previous) {
   render(previous, true);
   loadAllLayers();
+}
+if (barrioShapes.has(previous)) {
+  highlightBarrio(previous);
+  setView(framedView(barrioShapes.get(previous).bounds));
+} else {
+  setView(cityView());
 }
 for (const layer of restoredLayers) {
   document.querySelector(`#${layer}-toggle`).dispatchEvent(new Event("change"));

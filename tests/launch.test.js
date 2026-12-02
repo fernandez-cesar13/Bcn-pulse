@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { chooseLanguage, createLanguageStore, translations } from "../src/i18n.js";
 import { createRetryPolicy } from "../src/operations.js";
 import { barrios } from "../src/fixtures/barrios.js";
-import { createMapProjection } from "../src/map.js";
+import { createMapProjection } from "../src/map-view.js";
 
 test("elige Catalán o Castellano según el navegador y usa Castellano como fallback", () => {
   assert.equal(chooseLanguage("ca-ES"), "ca");
@@ -52,8 +52,8 @@ test("los marcadores y las geometrías usan la misma proyección oficial", () =>
   const coordinate = [2.17, 41.385];
   const projected = projection.project(coordinate);
 
-  assert.deepEqual(projected, {
-    x: 66.96575913373204,
-    y: 55.06948607413913
-  });
+  // Calculado a mano: metros desde la esquina noroeste de la envolvente de los barrios
+  // (2,052333° E; 41,468298° N), con el este-oeste corregido por cos(41,3927°).
+  assert.ok(Math.abs(projected.x - 9819) < 5, `x ${projected.x}`);
+  assert.ok(Math.abs(projected.y - 9262) < 5, `y ${projected.y}`);
 });

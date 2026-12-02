@@ -19,6 +19,7 @@
   --sea: #dbe5ea;
   --land: #ebe8e1;
   --land-stroke: #ffffff;
+  --land-hover: #ddd8cc;
 
   --ok: #2c7a4b;
   --ok-bg: #e5f3ea;
@@ -624,35 +625,49 @@ a { color: var(--accent); }
 }
 
 /* ---------- Mapa ---------- */
-/* El mapa conserva su proyección actual de 100 × 100: un lienzo cuadrado centrado sobre el mar. */
+/* El mapa ocupa toda su zona; el zoom y el desplazamiento cambian el viewBox (public/app.js). */
 .map-stage {
   position: absolute;
   inset: 0;
-  display: grid;
-  place-items: center;
-  container-type: size;
 }
 
 .map {
-  position: relative;
-  width: min(100cqw, 100cqh);
-  aspect-ratio: 1;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
 }
+
+.map.dragging { cursor: grabbing; }
 
 #barrio-map,
-#traffic-segments,
-.marker-layer,
-.user-location {
+#traffic-segments {
   position: absolute;
-  inset: 8% 12%;
-  width: 76%;
-  height: 84%;
+  inset: 0;
+  width: 100%;
+  height: 100%;
 }
 
-#barrio-map {
+/* Polígonos neutros: ninguna Capa los colorea. Solo cambian al pasar el cursor y al elegirlos. */
+.barrio {
   fill: var(--land);
   stroke: var(--land-stroke);
-  stroke-width: .35;
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+  transition: fill .12s;
+}
+
+.barrio:hover { fill: var(--land-hover); }
+
+.barrio.selected {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 2.5;
 }
 
 #traffic-segments {
@@ -660,26 +675,85 @@ a { color: var(--accent); }
   pointer-events: none;
 }
 
-.marker-layer {
-  z-index: 3;
-  pointer-events: none;
-}
-
-.user-location {
-  z-index: 4;
-  pointer-events: none;
-}
-
-.city-label {
+/* Caja con el tamaño de la ciudad en píxeles: rótulos y marcadores mantienen su tamaño al hacer zoom. */
+.map-world {
   position: absolute;
-  top: 45%;
-  left: 50%;
-  transform: translateX(-50%);
-  font-size: 13px;
-  font-weight: 700;
-  letter-spacing: .2em;
-  color: var(--muted);
+  z-index: 3;
+  left: 0;
+  top: 0;
   pointer-events: none;
+}
+
+.map-labels,
+.marker-layer,
+.user-location {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.map-label {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  max-width: 160px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.15;
+  color: var(--ink);
+  text-shadow: 0 0 3px #fff, 0 0 3px #fff, 0 0 2px #fff;
+  white-space: normal;
+}
+
+.map-label-district {
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.map-label-selected {
+  z-index: 1;
+  font-size: 16px;
+  font-weight: 750;
+  color: var(--accent);
+}
+
+.map-zoom {
+  position: absolute;
+  z-index: 10;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  gap: 8px;
+}
+
+.map-button {
+  width: var(--target);
+  height: var(--target);
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  color: var(--ink);
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.map-button svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .map-locate {
@@ -802,7 +876,8 @@ a { color: var(--accent); }
 
 .traffic-line {
   fill: none;
-  stroke-width: 1.8;
+  stroke-width: 4;
+  vector-effect: non-scaling-stroke;
   stroke-linecap: round;
   stroke-linejoin: round;
   filter: drop-shadow(0 1px 1px #1d252255);
@@ -818,7 +893,7 @@ a { color: var(--accent); }
 
 .traffic-line.traffic-cortado {
   stroke: var(--traffic-cortado);
-  stroke-dasharray: 3 2;
+  stroke-dasharray: 6 4;
 }
 
 .map-dot {
@@ -898,6 +973,12 @@ main.alerts-panel p { margin: 0; }
   }
 
   .map-stage { bottom: var(--sheet-peek-h); }
+
+  /* Bajo el botón de ubicación y por encima de la hoja a media altura. */
+  .map-zoom {
+    top: 140px;
+    transform: none;
+  }
 
   .map-footnote {
     right: auto;
