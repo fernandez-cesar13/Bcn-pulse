@@ -10,11 +10,30 @@ import { describeSearchResults, moveActiveResult, searchBarrios } from "../src/b
 import { PANEL_TABS, moveTab } from "../src/panel-tabs.js";
 import { describeSummaryCard, formatDistance, formatPublishedAt } from "../src/summary-cards.js";
 import { barrioOfElement, describeElementDetail, filterElementHistory } from "../src/element-detail.js";
+import { formatUrlState, resolveStartState } from "../src/url-state.js";
 
 const store = createSelectionStore();
 const languageStore = createLanguageStore();
 const layerSelection = createLayerSelectionStore();
+const currentSelection = () => ({ barrioId: store.read(), layers: layerSelection.read() });
+// Al cargar, el fragmento de la URL (#barrio=<id>&capas=<lista>) manda sobre lo guardado; lo elegido se sigue guardando.
+const startState = resolveStartState({
+  hash: window.location.hash,
+  stored: currentSelection(),
+  barrioIds: barrios.map((barrio) => barrio.id)
+});
+if (startState.barrioId) store.write(startState.barrioId);
+else store.clear();
+for (const layer of DATA_LAYERS) {
+  if (startState.layers.includes(layer)) layerSelection.activate(layer);
+  else layerSelection.deactivate(layer);
+}
 const restoredLayers = applyStoredLayerSelection(document, layerSelection);
+
+// Refleja el barrio y las Capas activas en el fragmento sin añadir entradas al historial.
+function updateUrlState() {
+  window.history.replaceState(window.history.state, "", formatUrlState(currentSelection()));
+}
 let language = languageStore.read();
 const t = (key, values) => translate(language, key, values);
 function applyLanguage() {
@@ -231,6 +250,7 @@ function closeBarrio() {
   closeElementDetail({ restoreFocus: false });
   elementHistory = null;
   store.clear();
+  updateUrlState();
   barrioView.hidden = true;
   document.querySelector("#welcome").hidden = false;
   document.querySelector("#remembered").textContent = "";
@@ -1245,6 +1265,7 @@ function afterSheetSettles(callback) {
 function selectBarrio(id) {
   const sheetBefore = panel.dataset.sheet;
   store.write(id);
+  updateUrlState();
   showSelectedInSearch();
   render(id);
   highlightBarrio(id);
@@ -1360,6 +1381,7 @@ searchInput.addEventListener("keydown", (event) => {
 function rememberLayer(layer, active) {
   if (active) layerSelection.activate(layer);
   else layerSelection.deactivate(layer);
+  updateUrlState();
 }
 
 // Chips de Capa: botones con aria-pressed; la selección se guarda en este dispositivo.
@@ -1567,3 +1589,4 @@ if (barrioShapes.has(previous)) {
 }
 renderLegend();
 for (const layer of restoredLayers) setLayerActive(layer, true);
+updateUrlState();
