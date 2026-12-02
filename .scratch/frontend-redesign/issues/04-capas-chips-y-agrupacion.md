@@ -9,7 +9,7 @@
 **Spec:** historias 18–26; decisiones "Agrupación de marcadores" y "Marcadores individuales"; testing "marker-clusters".
 
 - [x] Chips con icono y texto (Bicing, Calidad del aire, Tráfico, Obras), con `aria-pressed`; la persistencia actual de capas (`src/layer-selection.js`) sigue funcionando.
-- [x] Formas por capa: Bicing, círculo con el número de bicis; aire, cuadrado redondeado con la categoría 1–5; obras, rombo con "N" si es Obra nueva; tramos con un trazo distinto por estado.
+- [x] Formas por capa: Bicing, círculo con el número de bicis; aire, cuadrado redondeado con el número de la categoría ICQA publicada (1–6); obras, rombo con "N" si es Obra nueva; tramos con un trazo distinto por estado.
 - [x] Rejilla fijada a las coordenadas del mapa, con tamaño de celda cuantizado por medios niveles de zoom: desplazar no cambia los grupos y el zoom solo los cambia al cruzar un escalón.
 - [x] Se agrupan todos los elementos de la capa y después se descartan los grupos fuera de pantalla; cada capa se agrupa por separado.
 - [x] Un grupo es un círculo blanco con anillo del color de la capa y el número de elementos; pulsarlo acerca el mapa sobre él.
@@ -31,7 +31,7 @@
 Implementado en f44525f.
 
 - Pendiente de verificar a mano en Chrome y Firefox y en un móvil real o a 390 px. La comprobación automática se hizo en Chrome headless con datos sintéticos para aire, tráfico y obras, porque esas fuentes no estaban disponibles.
-- La leyenda y los marcadores usan las 6 categorías ICQA del dominio (incluida "Extremadamente desfavorable"), no "1–5" como dice el texto: sigue a la fuente (ADR 0001).
+- La leyenda y los marcadores usan las 6 categorías ICQA del dominio, incluida "Extremadamente desfavorable", como define la fuente (ADR 0001). El texto original decía "1–5" y se corrigió aquí y en la spec.
 - Decisiones abiertas tras la revisión:
   - el anillo del grupo de aire es un gris neutro fijo, sin color de categoría;
   - las obras en curso muestran "!", que viene del prototipo;

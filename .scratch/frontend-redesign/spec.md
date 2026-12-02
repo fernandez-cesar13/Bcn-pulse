@@ -100,7 +100,7 @@ El prototipo validado está guardado en la rama desechable `prototype/frontend-r
   - Cada Capa se agrupa por separado.
   - Un grupo es un círculo blanco con un anillo del color de la Capa y el número de elementos, para distinguirlo de un marcador individual.
   - El grupo de calidad del aire muestra además la peor categoría ICQA de sus estaciones, con número y texto en su etiqueta accesible. Nunca muestra una media ni un color intermedio.
-- **Marcadores individuales:** cada Capa tiene una forma distinta (Bicing: círculo con número de bicis; aire: cuadrado redondeado con categoría 1–5; obras: rombo con "N" si es Obra nueva). Los Tramos se dibujan como líneas con un trazo distinto por estado (continuo, guion largo, guion corto, punteado). Los marcadores fuera del barrio elegido se atenúan. Todos los marcadores y Tramos se pueden enfocar y tienen `aria-label`.
+- **Marcadores individuales:** cada Capa tiene una forma distinta (Bicing: círculo con número de bicis; aire: cuadrado redondeado con el número de la categoría ICQA publicada, del 1 al 6; obras: rombo con "N" si es Obra nueva). Los Tramos se dibujan como líneas con un trazo distinto por estado (continuo, guion largo, guion corto, punteado). Los marcadores fuera del barrio elegido se atenúan. Todos los marcadores y Tramos se pueden enfocar y tienen `aria-label`.
 - **Contenido del panel:**
   - Sin barrio: un mensaje de bienvenida con tres pasos.
   - Con barrio: cabecera (nombre, distrito y botón para cerrar) y pestañas ARIA (`tablist`, navegación con flechas).
