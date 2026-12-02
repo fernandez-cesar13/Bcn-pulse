@@ -3,7 +3,7 @@ import { createMapProjection, fitBounds, geometryBounds, interpolateView, ringsF
 import { clusterCellSize, clusterMarkers, worstAirCategory } from "../src/marker-clusters.js";
 import { deviceLocationBounds, requestApproximateLocation } from "../src/location.js";
 import { createSelectionStore, historyIdentity, AIR_CATEGORY_IDS, DATA_STATUS, TRAFFIC_STATES, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, buildChartImage, renderHistoryChart, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio, findBarrioAt } from "../src/domain.js";
-import { createLanguageStore, translate } from "../src/i18n.js";
+import { createLanguageStore, setTranslatedText, translate, translateDocument } from "../src/i18n.js";
 import { DATA_LAYERS, applyStoredLayerSelection, createLayerSelectionStore } from "../src/layer-selection.js";
 import { SHEET_STATES, dragSheetHeight, lowerSheet, raiseSheet, settleSheet } from "../src/bottom-sheet.js";
 import { describeSearchResults, moveActiveResult, searchBarrios } from "../src/barrio-search.js";
@@ -36,16 +36,10 @@ function updateUrlState() {
 }
 let language = languageStore.read();
 const t = (key, values) => translate(language, key, values);
+// Un aviso de estado (formularios, exportación): se vuelve a traducir si cambia el idioma.
+const showMessage = (selector, key) => setTranslatedText(document.querySelector(selector), key, language);
 function applyLanguage() {
-  document.documentElement.lang = language;
-  document.querySelectorAll("[data-i18n]").forEach((element) => { element.textContent = t(element.dataset.i18n); });
-  document.querySelectorAll("[data-i18n-attr]").forEach((element) => {
-    element.dataset.i18nAttr.split(",").forEach((entry) => {
-      const [attribute, key] = entry.split(":");
-      element.setAttribute(attribute, t(key));
-    });
-  });
-  document.title = t("app.title");
+  translateDocument(document, language);
   renderLocationCopy();
 }
 let locationRequestId = 0;
@@ -62,6 +56,7 @@ languageSelect.addEventListener("change", () => {
   if (barrio) {
     renderBarrioHead(barrio);
     renderSummaryCards();
+    updateExportElements();
     if (neighborhoodHistories) renderHistory(neighborhoodHistories);
   }
   renderElementView();
@@ -88,7 +83,7 @@ function filteredExportResult(layer, barrio) {
 }
 
 function elementLabel(item) {
-  return item.name ?? item.location ?? item.tramoId ?? item.stationId ?? item.officialId ?? "Elemento";
+  return item.name ?? item.location ?? item.tramoId ?? item.stationId ?? item.officialId ?? t("detail.unnamed");
 }
 
 function updateExportElements() {
@@ -96,7 +91,7 @@ function updateExportElements() {
   const barrio = selectedBarrio();
   const element = document.querySelector("#export-element");
   const previous = element.value;
-  element.replaceChildren(new Option("Todos", ""));
+  element.replaceChildren(new Option(t("export.allElements"), ""));
   if (!barrio) return;
   const result = filteredExportResult(layer, barrio);
   result.observations.forEach((item, index) => element.append(new Option(elementLabel(item), String(index))));
@@ -155,7 +150,7 @@ function exportImage(layer, barrio, history, from, to) {
 async function exportCurrentSelection(kind) {
   const barrio = selectedBarrio();
   if (!barrio) {
-    document.querySelector("#export-note").textContent = "Selecciona un Barrio antes de exportar.";
+    showMessage("#export-note", "export.needsBarrio");
     return;
   }
   const layer = document.querySelector("#export-layer").value;
@@ -163,23 +158,23 @@ async function exportCurrentSelection(kind) {
   const to = document.querySelector("#export-to").value || null;
   if (kind === "image") {
     if (neighborhoodHistories?.[layer]?.barrio?.id !== barrio.id) {
-      document.querySelector("#export-note").textContent = "Cargando el gráfico. Pulsa de nuevo para descargar la imagen.";
+      showMessage("#export-note", "export.imageLoading");
       await refreshHistory(barrio);
       renderExportPreview(barrio);
       return;
     }
     exportImage(layer, barrio, neighborhoodHistories[layer], from, to);
-    document.querySelector("#export-note").textContent = "Imagen descargada en formato SVG. No requiere registro.";
+    showMessage("#export-note", "export.imageDone");
     return;
   }
   if (!resultFor(layer)) {
-    document.querySelector("#export-note").textContent = "Cargando los datos de la Capa…";
+    showMessage("#export-note", "export.layerLoading");
     await loadAllLayers();
   }
   const result = restrictElement(filteredExportResult(layer, barrio), document.querySelector("#export-element").value);
   const periodResult = restrictPeriod(result, from, to);
   downloadFile(buildLayerCsv({ barrio, layer, result: periodResult, from: null, to: null }), `bcn-pulse-${barrio.id}-${layer}.csv`, "text/csv;charset=utf-8");
-  document.querySelector("#export-note").textContent = "CSV descargado con la consulta filtrada y su Procedencia.";
+  showMessage("#export-note", "export.csvDone");
 }
 
 // ---------- Vista del barrio: cabecera y pestañas Ahora, Histórico, Exportar y Alertas ----------
@@ -226,13 +221,13 @@ function render(id, isRemembered = false) {
   closeElementDetail({ restoreFocus: false });
   elementHistory = null;
   renderBarrioHead(barrio);
-  document.querySelector("#remembered").textContent = isRemembered ? "Tu última selección se ha recuperado en este dispositivo." : "Selección guardada solo en este dispositivo.";
+  showMessage("#remembered", isRemembered ? "barrio.remembered" : "barrio.saved");
   document.querySelector("#welcome").hidden = true;
   barrioView.hidden = false;
   document.querySelector("#history-element").hidden = true;
   document.querySelector("#history-grid").replaceChildren(historyLoading());
   document.querySelector("#export-preview").replaceChildren();
-  document.querySelector("#export-note").textContent = "";
+  showMessage("#export-note", null);
   renderSummaryCards();
   updateExportElements();
   refreshHistory(barrio);
@@ -241,7 +236,8 @@ function render(id, isRemembered = false) {
 function historyLoading() {
   const note = document.createElement("p");
   note.className = "hint";
-  note.textContent = t("history.loading");
+  // Marcado con data-i18n: si el idioma cambia mientras carga, también cambia.
+  setTranslatedText(note, "history.loading", language);
   return note;
 }
 
@@ -253,7 +249,7 @@ function closeBarrio() {
   updateUrlState();
   barrioView.hidden = true;
   document.querySelector("#welcome").hidden = false;
-  document.querySelector("#remembered").textContent = "";
+  showMessage("#remembered", null);
   showSelectedInSearch();
   highlightBarrio(null);
   animateTo(cityView());
@@ -496,11 +492,21 @@ function highlightOpenElement() {
 }
 
 let historyNames = { bicing: t("layer.bicing"), air: t("layer.air"), traffic: t("layer.traffic"), works: t("layer.works") };
-const historyUnits = { bicing: "bicicletas y anclajes", air: "categoría ICQA", traffic: "estado categórico", works: "cambios publicados" };
 
 function historyValueLabel(layer, value) {
-  if (layer === "bicing") return `mec. ${value.mechanicalBikes ?? "—"} · eléct. ${value.electricBikes ?? "—"} · ancl. ${value.docksAvailable ?? "—"}`;
-  return value ?? "cambio publicado";
+  if (layer === "bicing") return t("history.bicingValue", { mechanical: value.mechanicalBikes ?? "—", electric: value.electricBikes ?? "—", docks: value.docksAvailable ?? "—" });
+  return value ?? t("history.workChange");
+}
+
+// La hora publicada en el idioma elegido; si no se puede leer, tal como la publica la fuente.
+const publishedTime = (value, missingKey = "card.publishedMissing") => formatPublishedAt(value, language) ?? publishedOr(value, missingKey);
+const limitationsSuffix = (limitations) => (limitations?.length ? ` · ${t("card.limitations", { list: limitations.join("; ") })}` : "");
+
+function historyPointLabel(layer, point) {
+  const origin = point.origin === "captured"
+    ? t("history.capturedAt", { time: publishedTime(point.capturedAt, "history.capturedMissing") })
+    : t("history.publishedOrigin");
+  return t("history.point", { published: publishedTime(point.publishedAt), value: historyValueLabel(layer, point.value), origin }) + limitationsSuffix(point.limitations);
 }
 
 function historyChart(history) {
@@ -540,13 +546,14 @@ function historyCard(layer, data, { single = false } = {}) {
   const title = document.createElement("h3");
   title.textContent = historyNames[layer];
   const meta = document.createElement("p");
-  meta.textContent = data.hasHistory ? `${data.series.length} serie(s) · ${historyUnits[layer]}` : "Este Barrio no tiene histórico disponible.";
-  if (single) meta.textContent = historyUnits[layer];
+  const units = t(`history.units.${layer}`);
+  meta.textContent = data.hasHistory ? t("history.series", { count: data.series.length, units }) : t("history.barrioEmpty");
+  if (single) meta.textContent = units;
   card.append(title, meta);
   if (!data.hasHistory) {
     const empty = document.createElement("div");
     empty.className = "history-empty";
-    empty.textContent = single ? t("history.elementEmpty") : "Este Barrio no tiene histórico disponible para esta Capa.";
+    empty.textContent = single ? t("history.elementEmpty") : t("history.layerEmpty");
     card.append(empty);
     return card;
   }
@@ -562,7 +569,7 @@ function historyCard(layer, data, { single = false } = {}) {
     }
     const item = document.createElement("div");
     item.className = "history-series";
-    const values = series.points.map((point) => `Hora publicada: ${point.publishedAt ?? "sin hora publicada"} · ${historyValueLabel(layer, point.value)} · ${point.origin === "captured" ? `capturado por BCN Pulse (${point.capturedAt ?? "hora interna no disponible"})` : "histórico publicado"}${point.limitations?.length ? ` · Limitaciones: ${point.limitations.join("; ")}` : ""}`).join(" · ");
+    const values = series.points.map((point) => historyPointLabel(layer, point)).join(" · ");
     item.innerHTML = `<strong></strong><small></small>`;
     item.querySelector("strong").textContent = series.label;
     item.querySelector("small").textContent = values;
@@ -571,13 +578,13 @@ function historyCard(layer, data, { single = false } = {}) {
   if (data.gaps.length) {
     const gap = document.createElement("p");
     gap.className = "history-gap";
-    gap.textContent = `${data.gaps.length} hueco(s) de datos conservado(s); no se han interpolado.`;
+    gap.textContent = t("history.gaps", { count: data.gaps.length });
     card.append(gap);
   }
   const provenance = document.createElement("p");
   provenance.className = "history-meta";
-  const limitations = data.provenance.limitations?.length ? ` · Limitaciones: ${data.provenance.limitations.join("; ")}` : "";
-  provenance.textContent = `Procedencia: ${data.provenance.source ?? "no publicada"} · Hora publicada: ${data.provenance.publishedAt ?? "no disponible"}${limitations}`;
+  provenance.textContent = t("card.provenance", { source: data.provenance.source ?? t("card.sourceMissing"), published: publishedTime(data.provenance.publishedAt) })
+    + limitationsSuffix(data.provenance.limitations);
   card.append(provenance);
   return card;
 }
@@ -594,11 +601,10 @@ function worksEvents(series) {
     const entry = document.createElement("li");
     const time = document.createElement("time");
     if (point.publishedAt) time.dateTime = point.publishedAt;
-    time.textContent = formatPublishedAt(point.publishedAt, language) ?? point.publishedAt ?? t("card.publishedMissing");
+    time.textContent = publishedTime(point.publishedAt);
     const parts = [point.value ?? t("history.workChange")];
     if (point.origin === "captured") parts.push(t("history.captured"));
-    if (point.limitations?.length) parts.push(t("card.limitations", { list: point.limitations.join("; ") }));
-    entry.append(time, ` · ${parts.join(" · ")}`);
+    entry.append(time, ` · ${parts.join(" · ")}${limitationsSuffix(point.limitations)}`);
     return entry;
   }));
   item.append(name, list);
@@ -635,8 +641,9 @@ function renderExportPreview(barrio) {
   preview.innerHTML = buildChartImage({ barrio, layer, history, element, elementLabel: label, from, to });
 }
 
-function published(value) {
-  return value === null || value === undefined || value === "" ? "No publicado" : value;
+// Un dato que la fuente puede no publicar: si falta, el texto de la clave dada.
+function publishedOr(value, missingKey) {
+  return value === null || value === undefined || value === "" ? t(missingKey) : value;
 }
 
 // ---------- Capas: datos de cada fuente ----------
@@ -737,7 +744,8 @@ function singleMarkerButton(layer, group, result, barrio) {
     const bikes = [observation.mechanicalBikes, observation.electricBikes].every(Number.isFinite)
       ? observation.mechanicalBikes + observation.electricBikes
       : "?";
-    const label = `${observation.name}: ${observation.mechanicalBikes} mecánicas · ${observation.electricBikes} eléctricas · ${observation.docksAvailable} anclajes · ${result.publishedAt ?? "sin hora publicada"} · ${result.source ?? "Fuente canónica no publicada"}`;
+    const counts = t("card.bicing.item", { mechanical: observation.mechanicalBikes, electric: observation.electricBikes, docks: observation.docksAvailable });
+    const label = `${publishedOr(observation.name, "detail.unnamed")}: ${counts} · ${publishedTime(result.publishedAt)} · ${publishedOr(result.source, "card.sourceMissing")}`;
     const button = markerButton(layer, "marker-bicing", group, label, barrio);
     button.append(markerSpan("marker-text", bikes));
     return button;
@@ -752,7 +760,7 @@ function singleMarkerButton(layer, group, result, barrio) {
     button.append(markerSpan("marker-text", presentation.icon));
     return button;
   }
-  const label = `${published(observation.location)}: ${published(observation.description)}${observation.isNew ? ` · ${t("legend.worksNew")}` : ""}`;
+  const label = `${publishedOr(observation.location, "card.works.locationMissing")}: ${publishedOr(observation.description, "card.works.descriptionMissing")}${observation.isNew ? ` · ${t("legend.worksNew")}` : ""}`;
   const button = markerButton(layer, "marker-works", group, label, barrio);
   button.append(markerSpan("marker-text", observation.isNew ? "N" : "!"));
   return button;
@@ -1460,9 +1468,8 @@ document.querySelector("#locate").addEventListener("click", async () => {
 document.querySelector("#alert-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const barrioId = store.read();
-  const note = document.querySelector("#alert-note");
   if (!barrioId) {
-    note.textContent = "Selecciona un Barrio antes de crear la Alerta.";
+    showMessage("#alert-note", "alerts.needsBarrio");
     return;
   }
   try {
@@ -1472,17 +1479,14 @@ document.querySelector("#alert-form").addEventListener("submit", async (event) =
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: form.get("email"), condition: form.get("condition"), barrioId })
     });
-    note.textContent = response.ok
-      ? "Si el correo puede recibir Alertas, te enviaremos un enlace de confirmación."
-      : "No hemos podido procesar la solicitud.";
+    showMessage("#alert-note", response.ok ? "alerts.requested" : "form.failed");
   } catch {
-    note.textContent = "No hemos podido procesar la solicitud.";
+    showMessage("#alert-note", "form.failed");
   }
 });
 
 document.querySelector("#reactivation-form").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const note = document.querySelector("#reactivation-note");
   try {
     const form = new FormData(event.currentTarget);
     const response = await fetch("/api/alerts/reactivation", {
@@ -1490,11 +1494,9 @@ document.querySelector("#reactivation-form").addEventListener("submit", async (e
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: form.get("email") })
     });
-    note.textContent = response.ok
-      ? "Si ese correo tiene Alertas pausadas, te enviaremos un enlace para confirmarlo."
-      : "No hemos podido procesar la solicitud.";
+    showMessage("#reactivation-note", response.ok ? "alerts.reactivationRequested" : "form.failed");
   } catch {
-    note.textContent = "No hemos podido procesar la solicitud.";
+    showMessage("#reactivation-note", "form.failed");
   }
 });
 

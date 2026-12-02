@@ -144,7 +144,72 @@ export const translations = Object.freeze({
     "history.backToBarrio": "← Histórico de todo {name}",
     "history.elementEmpty": "Este elemento no tiene histórico disponible.",
     "history.workChange": "cambio publicado",
-    "history.captured": "capturado por BCN Pulse"
+    "history.captured": "capturado por BCN Pulse",
+    "history.capturedAt": "capturado por BCN Pulse ({time})",
+    "history.capturedMissing": "hora interna no disponible",
+    "history.publishedOrigin": "histórico publicado",
+    "history.units.bicing": "bicicletas y anclajes",
+    "history.units.air": "categoría ICQA",
+    "history.units.traffic": "estado categórico",
+    "history.units.works": "cambios publicados",
+    "history.series": "{count} serie(s) · {units}",
+    "history.bicingValue": "mec. {mechanical} · eléct. {electric} · ancl. {docks}",
+    "history.point": "Hora publicada: {published} · {value} · {origin}",
+    "history.gaps": "{count} hueco(s) de datos conservado(s); no se han interpolado.",
+    "history.barrioEmpty": "Este Barrio no tiene histórico disponible.",
+    "history.layerEmpty": "Este Barrio no tiene histórico disponible para esta Capa.",
+    "barrio.remembered": "Tu última selección se ha recuperado en este dispositivo.",
+    "barrio.saved": "Selección guardada solo en este dispositivo.",
+    "export.layer": "Capa",
+    "export.element": "Elemento",
+    "export.allElements": "Todos",
+    "export.from": "Desde",
+    "export.to": "Hasta",
+    "export.preview": "Gráfico filtrado",
+    "export.needsBarrio": "Selecciona un Barrio antes de exportar.",
+    "export.imageLoading": "Cargando el gráfico. Pulsa de nuevo para descargar la imagen.",
+    "export.imageDone": "Imagen descargada en formato SVG. No requiere registro.",
+    "export.layerLoading": "Cargando los datos de la Capa…",
+    "export.csvDone": "CSV descargado con la consulta filtrada y su Procedencia.",
+    "alerts.needsBarrio": "Selecciona un Barrio antes de crear la Alerta.",
+    "alerts.requested": "Si el correo puede recibir Alertas, te enviaremos un enlace de confirmación.",
+    "alerts.reactivationRequested": "Si ese correo tiene Alertas pausadas, te enviaremos un enlace para confirmarlo.",
+    "form.failed": "No hemos podido procesar la solicitud.",
+    "page.back": "Volver a BCN Pulse",
+    "page.retry": "Inténtalo de nuevo en unos minutos.",
+    "link.invalid": "Enlace no válido",
+    "link.expired": "El enlace ha caducado o ya se ha utilizado.",
+    "methodology.title": "BCN Pulse · Metodología",
+    "methodology.heading": "Metodología pública",
+    "methodology.intro": "BCN Pulse consulta datos oficiales de Barcelona y los muestra por Barrio sin interpolar observaciones.",
+    "methodology.sources": "Fuentes canónicas",
+    "methodology.source.bicing": "Bicing GBFS",
+    "methodology.source.air": "Generalitat · calidad del aire",
+    "methodology.source.traffic": "Open Data Barcelona · tráfico",
+    "methodology.source.works": "Open Data Barcelona · obras",
+    "methodology.limitsTitle": "Limitaciones y fallos",
+    "methodology.limits": "La hora publicada procede de la fuente. Una capa fallida conserva su última observación válida y se marca como desactualizada; sin observación previa, queda no disponible. Los huecos no se interpolan. La ingesta tiene tres intentos totales y notifica al contacto técnico configurado cuando está habilitado.",
+    "methodology.air": "BCN Pulse calcula la categoría del aire con la tabla ICQA de la Generalitat. No es una categoría publicada por la Generalitat. Se muestra con nombre e icono, no solo con color. Si la lectura es insuficiente o incompatible, no se inventa categoría ni índice.",
+    "methodology.barriosTitle": "Barrios y licencias",
+    "methodology.barrios": "Se usan los 73 Barrios oficiales con geometrías versionadas en el proyecto. Las fuentes y sus licencias están enlazadas arriba; la titularidad y compatibilidad se revisan antes de cada lanzamiento.",
+    "methodology.privacyTitle": "Privacidad",
+    "methodology.privacy": "No guardamos la ubicación ni usamos cookies no esenciales. El idioma y el Barrio se conservan solo en el almacenamiento local.",
+    "methodology.detail": "Metodología detallada",
+    "unsubscribe.title": "BCN Pulse · Baja de Alertas",
+    "unsubscribe.processing": "Procesando la baja…",
+    "unsubscribe.processingMessage": "Tu solicitud se está procesando.",
+    "unsubscribe.done": "Baja confirmada",
+    "unsubscribe.doneOne": "Hemos cancelado esta Alerta.",
+    "unsubscribe.doneAll": "Hemos cancelado todas tus Alertas.",
+    "unsubscribe.failed": "No se pudo procesar la baja",
+    "reactivate.title": "BCN Pulse · Reactivar Alerta",
+    "reactivate.heading": "Reactivar tu Alerta",
+    "reactivate.intro": "Pulsa el botón para confirmar tu correo y reactivar esta Alerta pausada.",
+    "reactivate.confirm": "Confirmar y reactivar",
+    "reactivate.done": "Alerta reactivada",
+    "reactivate.doneMessage": "Hemos confirmado tu correo. Volverás a recibir avisos de esta Alerta.",
+    "reactivate.expired": "El enlace ha caducado o ya se ha utilizado. Puedes pedir uno nuevo desde BCN Pulse.",
+    "reactivate.failed": "No se pudo reactivar la Alerta"
   }),
   ca: Object.freeze({
     "app.title": "BCN Pulse · Barcelona per barris",
@@ -288,7 +353,72 @@ export const translations = Object.freeze({
     "history.backToBarrio": "← Històric de tot {name}",
     "history.elementEmpty": "Aquest element no té històric disponible.",
     "history.workChange": "canvi publicat",
-    "history.captured": "capturat per BCN Pulse"
+    "history.captured": "capturat per BCN Pulse",
+    "history.capturedAt": "capturat per BCN Pulse ({time})",
+    "history.capturedMissing": "hora interna no disponible",
+    "history.publishedOrigin": "històric publicat",
+    "history.units.bicing": "bicicletes i ancoratges",
+    "history.units.air": "categoria ICQA",
+    "history.units.traffic": "estat categòric",
+    "history.units.works": "canvis publicats",
+    "history.series": "{count} sèrie(s) · {units}",
+    "history.bicingValue": "mec. {mechanical} · elèct. {electric} · ancor. {docks}",
+    "history.point": "Hora publicada: {published} · {value} · {origin}",
+    "history.gaps": "{count} buit(s) de dades conservat(s); no s'han interpolat.",
+    "history.barrioEmpty": "Aquest Barri no té històric disponible.",
+    "history.layerEmpty": "Aquest Barri no té històric disponible per a aquesta Capa.",
+    "barrio.remembered": "La teva última selecció s'ha recuperat en aquest dispositiu.",
+    "barrio.saved": "Selecció desada només en aquest dispositiu.",
+    "export.layer": "Capa",
+    "export.element": "Element",
+    "export.allElements": "Tots",
+    "export.from": "Des de",
+    "export.to": "Fins a",
+    "export.preview": "Gràfic filtrat",
+    "export.needsBarrio": "Selecciona un Barri abans d'exportar.",
+    "export.imageLoading": "Carregant el gràfic. Torna a prémer per descarregar la imatge.",
+    "export.imageDone": "Imatge descarregada en format SVG. No cal registrar-se.",
+    "export.layerLoading": "Carregant les dades de la Capa…",
+    "export.csvDone": "CSV descarregat amb la consulta filtrada i la seva Procedència.",
+    "alerts.needsBarrio": "Selecciona un Barri abans de crear l'Alerta.",
+    "alerts.requested": "Si el correu pot rebre Alertes, t'enviarem un enllaç de confirmació.",
+    "alerts.reactivationRequested": "Si aquest correu té Alertes en pausa, t'enviarem un enllaç per confirmar-lo.",
+    "form.failed": "No hem pogut processar la sol·licitud.",
+    "page.back": "Torna a BCN Pulse",
+    "page.retry": "Torna-ho a provar d'aquí a uns minuts.",
+    "link.invalid": "Enllaç no vàlid",
+    "link.expired": "L'enllaç ha caducat o ja s'ha utilitzat.",
+    "methodology.title": "BCN Pulse · Metodologia",
+    "methodology.heading": "Metodologia pública",
+    "methodology.intro": "BCN Pulse consulta dades oficials de Barcelona i les mostra per Barri sense interpolar observacions.",
+    "methodology.sources": "Fonts canòniques",
+    "methodology.source.bicing": "Bicing GBFS",
+    "methodology.source.air": "Generalitat · qualitat de l'aire",
+    "methodology.source.traffic": "Open Data Barcelona · trànsit",
+    "methodology.source.works": "Open Data Barcelona · obres",
+    "methodology.limitsTitle": "Limitacions i errors",
+    "methodology.limits": "L'hora publicada prové de la font. Una capa que falla conserva la seva última observació vàlida i es marca com a desactualitzada; sense observació prèvia, queda no disponible. Els buits no s'interpolen. La ingesta fa tres intents en total i avisa el contacte tècnic configurat quan està habilitat.",
+    "methodology.air": "BCN Pulse calcula la categoria de l'aire amb la taula ICQA de la Generalitat. No és una categoria publicada per la Generalitat. Es mostra amb nom i icona, no només amb color. Si la lectura és insuficient o incompatible, no s'inventa cap categoria ni índex.",
+    "methodology.barriosTitle": "Barris i llicències",
+    "methodology.barrios": "S'utilitzen els 73 Barris oficials amb geometries versionades al projecte. Les fonts i les seves llicències estan enllaçades a dalt; la titularitat i la compatibilitat es revisen abans de cada llançament.",
+    "methodology.privacyTitle": "Privadesa",
+    "methodology.privacy": "No desem la ubicació ni fem servir galetes no essencials. L'idioma i el Barri es conserven només a l'emmagatzematge local.",
+    "methodology.detail": "Metodologia detallada",
+    "unsubscribe.title": "BCN Pulse · Baixa d'Alertes",
+    "unsubscribe.processing": "Processant la baixa…",
+    "unsubscribe.processingMessage": "La teva sol·licitud s'està processant.",
+    "unsubscribe.done": "Baixa confirmada",
+    "unsubscribe.doneOne": "Hem cancel·lat aquesta Alerta.",
+    "unsubscribe.doneAll": "Hem cancel·lat totes les teves Alertes.",
+    "unsubscribe.failed": "No s'ha pogut processar la baixa",
+    "reactivate.title": "BCN Pulse · Reactiva l'Alerta",
+    "reactivate.heading": "Reactiva la teva Alerta",
+    "reactivate.intro": "Prem el botó per confirmar el teu correu i reactivar aquesta Alerta en pausa.",
+    "reactivate.confirm": "Confirma i reactiva",
+    "reactivate.done": "Alerta reactivada",
+    "reactivate.doneMessage": "Hem confirmat el teu correu. Tornaràs a rebre avisos d'aquesta Alerta.",
+    "reactivate.expired": "L'enllaç ha caducat o ja s'ha utilitzat. En pots demanar un de nou des de BCN Pulse.",
+    "reactivate.failed": "No s'ha pogut reactivar l'Alerta"
   })
 });
 
@@ -314,4 +444,24 @@ export function createLanguageStore(storage = globalThis.localStorage, key = LAN
 export function translate(language, key, values = {}) {
   const text = translations[chooseLanguage(language)]?.[key] ?? translations.es[key] ?? key;
   return text.replace(/\{(\w+)\}/g, (hole, name) => (name in values ? String(values[name]) : hole));
+}
+
+// Traduce lo que marca el HTML: el texto de cada [data-i18n] y los atributos de data-i18n-attr="atributo:clave,…".
+export function translateDocument(document, language) {
+  document.documentElement.lang = chooseLanguage(language);
+  for (const element of document.querySelectorAll("[data-i18n]")) element.textContent = translate(language, element.dataset.i18n);
+  for (const element of document.querySelectorAll("[data-i18n-attr]")) {
+    for (const entry of element.dataset.i18nAttr.split(",")) {
+      const [attribute, key] = entry.split(":");
+      element.setAttribute(attribute, translate(language, key));
+    }
+  }
+}
+
+// Pone en un elemento el texto de una clave (o lo vacía con null) y lo marca para que
+// translateDocument lo vuelva a traducir al cambiar de idioma.
+export function setTranslatedText(element, key, language) {
+  if (key) element.dataset.i18n = key;
+  else delete element.dataset.i18n;
+  element.textContent = key ? translate(language, key) : "";
 }

@@ -3,45 +3,27 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BCN Pulse · Reactivar Alerta</title>
+  <title data-i18n="reactivate.title">BCN Pulse · Reactivar Alerta</title>
   <link rel="stylesheet" href="/public/styles.css">
 </head>
 <body>
-  <main class="alerts-panel" style="max-width: 42rem; margin: 8rem auto">
-    <p class="eyebrow">BCN Pulse</p>
-    <h1 id="title">Reactivar tu Alerta</h1>
-    <p id="message">Pulsa el botón para confirmar tu correo y reactivar esta Alerta pausada.</p>
-    <button id="confirm" class="button button-dark" type="button">Confirmar y reactivar</button>
-    <a class="button button-light" href="/">Volver a BCN Pulse</a>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="BCN Pulse, inicio" data-i18n-attr="aria-label:brand.home"><span class="brand-mark" aria-hidden="true"></span><span>BCN Pulse</span></a>
+    <nav class="topbar-nav" aria-label="General" data-i18n-attr="aria-label:nav.label">
+      <label class="language-picker"><span class="visually-hidden" data-i18n="language.label">Idioma</span>
+        <select id="language"><option value="ca" data-i18n="language.ca">Català</option><option value="es" data-i18n="language.es">Castellano</option></select>
+      </label>
+      <a class="topbar-link" href="/public/metodologia.html" data-i18n="nav.methodology">Metodología</a>
+    </nav>
+  </header>
+  <main class="alerts-panel">
+    <div aria-live="polite">
+      <h1 id="title" data-i18n="reactivate.heading">Reactivar tu Alerta</h1>
+      <p id="message" data-i18n="reactivate.intro">Pulsa el botón para confirmar tu correo y reactivar esta Alerta pausada.</p>
+    </div>
+    <button id="confirm" class="button button-primary" type="button" data-i18n="reactivate.confirm">Confirmar y reactivar</button>
+    <a class="button button-secondary" href="/" data-i18n="page.back">Volver a BCN Pulse</a>
   </main>
-  <script>
-    // The link alone changes nothing: mail scanners that open it cannot reactivate the Alerta.
-    const token = new URLSearchParams(location.search).get("token") ?? "";
-    const button = document.querySelector("#confirm");
-    const show = (title, message) => {
-      document.querySelector("#title").textContent = title;
-      document.querySelector("#message").textContent = message;
-    };
-    button.addEventListener("click", async () => {
-      button.disabled = true;
-      try {
-        const response = await fetch("/api/alerts/reactivate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token })
-        });
-        const result = await response.json();
-        if (result.reactivated) {
-          button.hidden = true;
-          show("Alerta reactivada", "Hemos confirmado tu correo. Volverás a recibir avisos de esta Alerta.");
-        } else {
-          show("Enlace no válido", "El enlace ha caducado o ya se ha utilizado. Puedes pedir uno nuevo desde BCN Pulse.");
-        }
-      } catch {
-        button.disabled = false;
-        show("No se pudo reactivar la Alerta", "Inténtalo de nuevo en unos minutos.");
-      }
-    });
-  </script>
+  <script type="module" src="/public/reactivate.js"></script>
 </body>
 </html>

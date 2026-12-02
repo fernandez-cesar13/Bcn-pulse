@@ -15,6 +15,8 @@
   --bg: #ffffff;
   --surface: #f6f5f1;
   --line: #dcd8cf;
+  /* Borde de campos de texto y desplegables: 3:1 sobre blanco y sobre --surface (WCAG 1.4.11). */
+  --control-line: #8f8c86;
 
   --sea: #dbe5ea;
   --land: #ebe8e1;
@@ -27,17 +29,18 @@
   --warn-bg: #fff3d6;
   --warn-line: #edc36e;
 
-  /* Colores semánticos de las Capas (categorías ICQA y estados de tráfico). */
+  /* Colores semánticos de las Capas (categorías ICQA y estados de tráfico). El texto blanco sobre
+     ellos llega a 4.5:1 y las líneas de tráfico a 3:1 sobre el mapa. */
   --air-bona: #2f6fad;
-  --air-raonablement-bona: #3e8750;
+  --air-raonablement-bona: #3c834e;
   --air-regular: #e0b000;
-  --air-desfavorable: #d64545;
+  --air-desfavorable: #ce4242;
   --air-molt-desfavorable: #7a2030;
   --air-extremadament-desfavorable: #6b3fa0;
   --air-unknown: #6b7774;
   --traffic-fluido: #3e8750;
-  --traffic-denso: #b07d12;
-  --traffic-congestionado: #d2693f;
+  --traffic-denso: #ab7911;
+  --traffic-congestionado: #cc663d;
   --traffic-cortado: #b03a3a;
   --bicing: #c2452d;
   --works: #5b4a9e;
@@ -152,7 +155,7 @@ a { color: var(--accent); }
 .language-picker select {
   min-height: var(--target);
   padding: 6px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 8px;
   background: var(--bg);
   font-size: 15px;
@@ -241,7 +244,7 @@ a { color: var(--accent); }
   min-width: 0;
   min-height: 48px;
   padding: 10px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: 12px;
   background: var(--surface);
   font-size: 16px;
@@ -343,7 +346,7 @@ a { color: var(--accent); }
   min-width: 0;
   min-height: var(--target);
   padding: 8px 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-line);
   border-radius: var(--radius);
   background: var(--bg);
   font-size: 16px;
@@ -1354,17 +1357,6 @@ main.alerts-panel h1 {
 }
 
 main.alerts-panel p { margin: 0; }
-
-.button-dark {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-
-.button-light {
-  background: var(--bg);
-  border-color: var(--line);
-  color: var(--ink);
-}
 
 /* ---------- Móvil: el panel es una hoja inferior ---------- */
 /* Mismo punto de corte que mobileLayout en public/app.js: cambiad los dos a la vez. */

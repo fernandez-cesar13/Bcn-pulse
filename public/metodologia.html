@@ -1,26 +1,41 @@
 <!doctype html>
 <html lang="es">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>BCN Pulse · Metodología</title><link rel="stylesheet" href="/public/styles.css"></head>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title data-i18n="methodology.title">BCN Pulse · Metodología</title>
+  <link rel="stylesheet" href="/public/styles.css">
+</head>
 <body>
-  <header class="topbar"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>BCN Pulse</span></a><nav class="topbar-nav"><a class="topbar-link" href="/">Volver a la consulta</a></nav></header>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="BCN Pulse, inicio" data-i18n-attr="aria-label:brand.home"><span class="brand-mark" aria-hidden="true"></span><span>BCN Pulse</span></a>
+    <nav class="topbar-nav" aria-label="General" data-i18n-attr="aria-label:nav.label">
+      <label class="language-picker"><span class="visually-hidden" data-i18n="language.label">Idioma</span>
+        <select id="language"><option value="ca" data-i18n="language.ca">Català</option><option value="es" data-i18n="language.es">Castellano</option></select>
+      </label>
+      <a class="topbar-link" href="/public/metodologia.html" aria-current="page" data-i18n="nav.methodology">Metodología</a>
+    </nav>
+  </header>
   <main class="methodology">
-    <h1>Metodología pública</h1>
-    <p>BCN Pulse consulta datos oficiales de Barcelona y los muestra por Barrio sin interpolar observaciones.</p>
-    <h2>Fuentes canónicas</h2>
+    <h1 data-i18n="methodology.heading">Metodología pública</h1>
+    <p data-i18n="methodology.intro">BCN Pulse consulta datos oficiales de Barcelona y los muestra por Barrio sin interpolar observaciones.</p>
+    <h2 data-i18n="methodology.sources">Fuentes canónicas</h2>
     <ul>
-      <li><a href="https://barcelona.publicbikesystem.net/customer/gbfs/v2/en/">Bicing GBFS</a></li>
-      <li><a href="https://mediambient.gencat.cat/ca/05_ambits_dactuacio/atmosfera/qualitat_de_laire/">Generalitat · calidad del aire</a></li>
-      <li><a href="https://opendata-ajuntament.barcelona.cat/data/ca/dataset/itineraris">Open Data Barcelona · tráfico</a></li>
-      <li><a href="https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres">Open Data Barcelona · obras</a></li>
+      <li><a href="https://barcelona.publicbikesystem.net/customer/gbfs/v2/en/" data-i18n="methodology.source.bicing">Bicing GBFS</a></li>
+      <li><a href="https://mediambient.gencat.cat/ca/05_ambits_dactuacio/atmosfera/qualitat_de_laire/" data-i18n="methodology.source.air">Generalitat · calidad del aire</a></li>
+      <li><a href="https://opendata-ajuntament.barcelona.cat/data/ca/dataset/itineraris" data-i18n="methodology.source.traffic">Open Data Barcelona · tráfico</a></li>
+      <li><a href="https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres" data-i18n="methodology.source.works">Open Data Barcelona · obras</a></li>
     </ul>
-    <h2>Limitaciones y fallos</h2>
-    <p>La hora publicada procede de la fuente. Una capa fallida conserva su última observación válida y se marca como desactualizada; sin observación previa, queda no disponible. Los huecos no se interpolan. La ingesta tiene tres intentos totales y notifica al contacto técnico configurado cuando está habilitado.</p>
-    <p>BCN Pulse calcula la categoría del aire con la tabla ICQA de la Generalitat. No es una categoría publicada por la Generalitat. Se muestra con nombre e icono, no solo con color. Si la lectura es insuficiente o incompatible, no se inventa categoría ni índice.</p>
-    <h2>Barrios y licencias</h2>
-    <p>Se usan los 73 Barrios oficiales con geometrías versionadas en el proyecto. Las fuentes y sus licencias están enlazadas arriba; la titularidad y compatibilidad se revisan antes de cada lanzamiento.</p>
-    <h2>Privacidad</h2>
-    <p>No guardamos la ubicación ni usamos cookies no esenciales. El idioma y el Barrio se conservan solo en el almacenamiento local.</p>
-    <p><a href="/docs/metodologia.md">Metodología detallada</a></p>
+    <h2 data-i18n="methodology.limitsTitle">Limitaciones y fallos</h2>
+    <p data-i18n="methodology.limits">La hora publicada procede de la fuente. Una capa fallida conserva su última observación válida y se marca como desactualizada; sin observación previa, queda no disponible. Los huecos no se interpolan. La ingesta tiene tres intentos totales y notifica al contacto técnico configurado cuando está habilitado.</p>
+    <p data-i18n="methodology.air">BCN Pulse calcula la categoría del aire con la tabla ICQA de la Generalitat. No es una categoría publicada por la Generalitat. Se muestra con nombre e icono, no solo con color. Si la lectura es insuficiente o incompatible, no se inventa categoría ni índice.</p>
+    <h2 data-i18n="methodology.barriosTitle">Barrios y licencias</h2>
+    <p data-i18n="methodology.barrios">Se usan los 73 Barrios oficiales con geometrías versionadas en el proyecto. Las fuentes y sus licencias están enlazadas arriba; la titularidad y compatibilidad se revisan antes de cada lanzamiento.</p>
+    <h2 data-i18n="methodology.privacyTitle">Privacidad</h2>
+    <p data-i18n="methodology.privacy">No guardamos la ubicación ni usamos cookies no esenciales. El idioma y el Barrio se conservan solo en el almacenamiento local.</p>
+    <p><a href="/docs/metodologia.md" data-i18n="methodology.detail">Metodología detallada</a></p>
+    <p><a class="button button-secondary" href="/" data-i18n="page.back">Volver a BCN Pulse</a></p>
   </main>
+  <script type="module" src="/public/page-language.js"></script>
 </body>
 </html>

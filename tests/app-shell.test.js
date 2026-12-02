@@ -39,3 +39,13 @@ test("usar mi ubicación es un botón sobre el mapa, no dentro del panel", () =>
 test("las secciones marcadas como ocultas no se muestran aunque tengan su propio display", () => {
   assert.match(styles, /\[hidden\]\s*\{[^}]*display:\s*none\s*!important/);
 });
+
+test("metodología, baja y reactivación usan la hoja de estilos y la barra superior de la app", () => {
+  const topbar = (html) => html.slice(html.indexOf("<header"), html.indexOf("</header>") + 9).replace(/ aria-current="page"/g, "");
+  for (const name of ["metodologia", "unsubscribe", "reactivate"]) {
+    const secondary = readFileSync(new URL(`../public/${name}.html`, import.meta.url), "utf8");
+    assert.match(secondary, /<link rel="stylesheet" href="\/public\/styles\.css">/, name);
+    assert.equal(topbar(secondary), topbar(page), name);
+    assert.doesNotMatch(secondary, /\sstyle="/, name);
+  }
+});

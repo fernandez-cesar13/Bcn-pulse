@@ -82,18 +82,18 @@
             <h3 id="export-title" class="tab-title" data-i18n="export.title">Descarga esta consulta</h3>
             <p class="hint" data-i18n="export.intro">Solo incluye el Barrio, la Capa y el periodo elegidos. No contiene datos personales.</p>
             <div class="form">
-              <label class="field" for="export-layer">Capa<select id="export-layer"><option value="bicing">Bicing</option><option value="air">Calidad del aire</option><option value="traffic">Tráfico</option><option value="works">Obras</option></select></label>
-              <label class="field" for="export-element">Elemento<select id="export-element"><option value="">Todos</option></select></label>
+              <label class="field" for="export-layer"><span data-i18n="export.layer">Capa</span><select id="export-layer"><option value="bicing" data-i18n="chip.bicing">Bicing</option><option value="air" data-i18n="chip.air">Calidad del aire</option><option value="traffic" data-i18n="chip.traffic">Tráfico</option><option value="works" data-i18n="chip.works">Obras</option></select></label>
+              <label class="field" for="export-element"><span data-i18n="export.element">Elemento</span><select id="export-element"><option value="" data-i18n="export.allElements">Todos</option></select></label>
               <div class="row">
-                <label class="field" for="export-from">Desde<input id="export-from" type="date"></label>
-                <label class="field" for="export-to">Hasta<input id="export-to" type="date"></label>
+                <label class="field" for="export-from"><span data-i18n="export.from">Desde</span><input id="export-from" type="date"></label>
+                <label class="field" for="export-to"><span data-i18n="export.to">Hasta</span><input id="export-to" type="date"></label>
               </div>
               <div class="export-actions">
                 <button id="export-csv" class="button button-primary" type="button" data-i18n="export.downloadCsv">Descargar CSV UTF-8</button>
                 <button id="export-image" class="button button-secondary" type="button" data-i18n="export.downloadImage">Descargar imagen</button>
               </div>
             </div>
-            <div id="export-preview" class="export-preview" aria-label="Gráfico filtrado"></div>
+            <div id="export-preview" class="export-preview" role="group" aria-label="Gráfico filtrado" data-i18n-attr="aria-label:export.preview"></div>
             <p id="export-note" class="hint" aria-live="polite"></p>
           </div>
 

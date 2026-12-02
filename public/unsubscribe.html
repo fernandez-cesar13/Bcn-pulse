@@ -3,31 +3,24 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>BCN Pulse · Baja de Alertas</title>
+  <title data-i18n="unsubscribe.title">BCN Pulse · Baja de Alertas</title>
   <link rel="stylesheet" href="/public/styles.css">
 </head>
 <body>
-  <main class="alerts-panel" style="max-width: 42rem; margin: 8rem auto">
-    <p class="eyebrow">BCN Pulse</p>
-    <h1 id="title">Procesando la baja…</h1>
-    <p id="message">Tu solicitud se está procesando.</p>
-    <a class="button button-dark" href="/">Volver a BCN Pulse</a>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="BCN Pulse, inicio" data-i18n-attr="aria-label:brand.home"><span class="brand-mark" aria-hidden="true"></span><span>BCN Pulse</span></a>
+    <nav class="topbar-nav" aria-label="General" data-i18n-attr="aria-label:nav.label">
+      <label class="language-picker"><span class="visually-hidden" data-i18n="language.label">Idioma</span>
+        <select id="language"><option value="ca" data-i18n="language.ca">Català</option><option value="es" data-i18n="language.es">Castellano</option></select>
+      </label>
+      <a class="topbar-link" href="/public/metodologia.html" data-i18n="nav.methodology">Metodología</a>
+    </nav>
+  </header>
+  <main class="alerts-panel" aria-live="polite">
+    <h1 id="title" data-i18n="unsubscribe.processing">Procesando la baja…</h1>
+    <p id="message" data-i18n="unsubscribe.processingMessage">Tu solicitud se está procesando.</p>
+    <a class="button button-secondary" href="/" data-i18n="page.back">Volver a BCN Pulse</a>
   </main>
-  <script>
-    // Read from the URL in the browser: the server never writes link data into this script.
-    const action = location.pathname === "/unsubscribe-all" ? "unsubscribe-all" : "unsubscribe";
-    const token = new URLSearchParams(location.search).get("token") ?? "";
-    fetch(`/api/alerts/${action}?token=${encodeURIComponent(token)}`)
-      .then(async (response) => {
-        const result = await response.json();
-        document.querySelector("#title").textContent = result.removed
-          ? "Baja confirmada"
-          : "Enlace no válido";
-        document.querySelector("#message").textContent = result.removed
-          ? action === "unsubscribe-all" ? "Hemos cancelado todas tus Alertas." : "Hemos cancelado esta Alerta."
-          : "El enlace ha caducado o ya se ha utilizado.";
-      })
-      .catch(() => { document.querySelector("#title").textContent = "No se pudo procesar la baja"; });
-  </script>
+  <script type="module" src="/public/unsubscribe.js"></script>
 </body>
 </html>
