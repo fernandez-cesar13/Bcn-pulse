@@ -72,6 +72,8 @@ const KEY_VARIABLES = {
   state: TRAFFIC_STATES,
   "tramo.state": TRAFFIC_STATES,
   "observation.state": TRAFFIC_STATES,
+  // Carriles del gráfico categórico de tráfico (src/domain.js): uno por estado.
+  lane: TRAFFIC_STATES,
   id: ["updated", "stale", "unavailable", "loading"]
 };
 // Plantillas cuyo hueco solo toma algunos de esos valores (los grupos de marcadores no existen en tráfico).

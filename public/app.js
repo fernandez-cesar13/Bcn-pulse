@@ -58,6 +58,7 @@ languageSelect.addEventListener("change", () => {
     renderSummaryCards();
     updateExportElements();
     if (neighborhoodHistories) renderHistory(neighborhoodHistories);
+    renderExportPreview(barrio);
   }
   renderElementView();
   renderLegend();
@@ -142,7 +143,7 @@ function selectedExportElement(layer, barrio) {
 
 function exportImage(layer, barrio, history, from, to) {
   const { element, elementLabel: label } = selectedExportElement(layer, barrio);
-  const svg = buildChartImage({ barrio, layer, history, element, elementLabel: label, from, to });
+  const svg = buildChartImage({ barrio, layer, history, element, elementLabel: label, from, to, language });
   document.querySelector("#export-preview").innerHTML = svg;
   downloadFile(svg, `bcn-pulse-${barrio.id}-${layer}.svg`, "image/svg+xml;charset=utf-8");
 }
@@ -510,7 +511,7 @@ function historyPointLabel(layer, point) {
 }
 
 function historyChart(history) {
-  return renderHistoryChart(history).replace("<svg ", "<svg class=\"history-chart\" ");
+  return renderHistoryChart(history, language).replace("<svg ", "<svg class=\"history-chart\" ");
 }
 
 function renderHistoryView() {
@@ -638,7 +639,7 @@ function renderExportPreview(barrio) {
   const { element, elementLabel: label } = selectedExportElement(layer, barrio);
   const from = document.querySelector("#export-from").value || null;
   const to = document.querySelector("#export-to").value || null;
-  preview.innerHTML = buildChartImage({ barrio, layer, history, element, elementLabel: label, from, to });
+  preview.innerHTML = buildChartImage({ barrio, layer, history, element, elementLabel: label, from, to, language });
 }
 
 // Un dato que la fuente puede no publicar: si falta, el texto de la clave dada.

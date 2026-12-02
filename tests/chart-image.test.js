@@ -277,8 +277,7 @@ test("la imagen de aire categórico no inventa una escala y declara la unidad IC
   });
 
   assert.match(image, /Unidades: categoría ICQA/);
-  assert.match(image, /Estación Poblenou/);
-  assert.match(image, /regular/);
+  assert.match(image, /Estación Poblenou: Regular · Hora publicada: 2026-01-02T10:00:00Z/);
   assert.match(image, /no una escala numérica/);
   assert.doesNotMatch(image, /<polyline/);
   assert.doesNotMatch(image, /índice \(puntos\)/);
@@ -411,6 +410,46 @@ test("la descarga de la imagen es pública y el gráfico visible usa la misma fo
   assert.match(app, /buildChartImage\(/);
   assert.match(app, /renderHistoryChart\(/);
   assert.doesNotMatch(app, /authorization|Bearer /);
+});
+
+test("en catalán, la imagen y el gráfico del histórico están en catalán", () => {
+  const image = buildChartImage({ barrio, layer: "bicing", history: bicingHistory(), element: "s-1", elementLabel: "Estación 1", language: "ca" });
+
+  assert.match(image, /aria-label="Gràfic filtrat"/);
+  assert.match(image, /Capa: Bicing/);
+  assert.match(image, /Element: Estación 1/);
+  assert.match(image, /Període: inici — fi/);
+  assert.match(image, /Unitats: bicicletes i ancoratges \(unitats\)/);
+  assert.match(image, /Procedència: fuente oficial de bicing · Hora publicada: 2026-01-02T10:30:00Z/);
+  assert.match(image, /Llegenda: Bicicletes mecàniques · Bicicletes elèctriques · Ancoratges disponibles/);
+  assert.match(image, /Estación 1: mec\. 2 · elèct\. — · ancor\. — · 2026-01-02T10:00:00Z/);
+  assert.doesNotMatch(image, /Unidades|Procedencia|Elemento:|Periodo/);
+
+  assert.match(renderHistoryChart(historyForElement(bicingHistory(), "s-1"), "ca"), /aria-label="Sèrie històrica"/);
+  const traffic = renderHistoryChart({ layer: "traffic", series: [{ identity: "t-1", label: "Tramo 1", points: [{ publishedAt: "2026-01-02T10:00:00Z", value: "fluido" }] }] }, "ca");
+  assert.match(traffic, /aria-label="Històric categòric per Tram"/);
+  assert.match(traffic, />Fluid</);
+  assert.match(renderHistoryChart({ layer: "air", series: [{ identity: "a-1", label: "Estació", points: [{ publishedAt: "2026-01-02T10:00:00Z", value: "bona" }] }] }, "ca"),
+    /La font publica estats categòrics, no una escala numèrica\./);
+
+  const works = buildChartImage({
+    barrio,
+    layer: "works",
+    language: "ca",
+    history: {
+      barrio,
+      layer: "works",
+      hasHistory: true,
+      series: [{ identity: "obra-1", label: "Carrer Major", points: [{ publishedAt: "2026-01-02T10:00:00Z", value: null, origin: "published", limitations: ["sense geometria"] }] }],
+      gaps: [],
+      provenance: { source: "font oficial d'obres", publishedAt: "2026-01-02T10:00:00Z", limitations: [] }
+    }
+  });
+  assert.match(works, /aria-label="Línia temporal d'obres"/);
+  assert.match(works, /Carrer Major · Hora publicada: 2026-01-02T10:00:00Z · canvi publicat/);
+  assert.match(works, /Unitats: canvis publicats/);
+  assert.match(works, /Limitacions: sense geometria/);
+  assert.match(works, /Element: Tots/);
 });
 
 function historyForElement(history, element) {
