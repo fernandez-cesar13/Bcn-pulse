@@ -4,20 +4,20 @@
 
 **Blocked by:** —
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Spec:** `.scratch/frontend-redesign/spec.md`: historias 1–6, 12, 40–41, 43–44; decisiones "Stack sin cambios", "Sistema visual", "CSS" y "Layout".
 
-- [ ] Barra superior compacta con marca, selector de idioma y enlace a Metodología; no queda portada.
-- [ ] Escritorio: rejilla de panel (unos 400 px) y mapa, que ocupan todo el alto disponible sin scroll de página.
-- [ ] Móvil (< 768 px): panel como hoja inferior con estados `peek`, `half` y `full`, que se cambian con dos botones accesibles y arrastrando el asa.
-- [ ] Panel sin barrio: mensaje de bienvenida con los tres pasos (pulsar o buscar un barrio, activar capas, consultar).
-- [ ] "Usar mi ubicación" pasa a ser un botón flotante sobre el mapa y mantiene su comportamiento y textos actuales.
-- [ ] `styles.css` reescrito sin minificar, con variables CSS y secciones; sin `@import` de Google Fonts ni otros recursos externos.
-- [ ] Texto base de 16 px, ningún texto por debajo de 12 px; controles principales de al menos 44 px; foco visible con el acento.
-- [ ] Las animaciones respetan `prefers-reduced-motion`.
-- [ ] Selección de barrio, capas, resumen, histórico, exportación, alertas y reactivación siguen funcionando igual (comprobación manual en escritorio y a 390 px).
-- [ ] `npm test` y `npm run typecheck` en verde.
+- [x] Barra superior compacta con marca, selector de idioma y enlace a Metodología; no queda portada.
+- [x] Escritorio: rejilla de panel (unos 400 px) y mapa, que ocupan todo el alto disponible sin scroll de página.
+- [x] Móvil (< 768 px): panel como hoja inferior con estados `peek`, `half` y `full`, que se cambian con dos botones accesibles y arrastrando el asa.
+- [x] Panel sin barrio: mensaje de bienvenida con los tres pasos (pulsar o buscar un barrio, activar capas, consultar).
+- [x] "Usar mi ubicación" pasa a ser un botón flotante sobre el mapa y mantiene su comportamiento y textos actuales.
+- [x] `styles.css` reescrito sin minificar, con variables CSS y secciones; sin `@import` de Google Fonts ni otros recursos externos.
+- [x] Texto base de 16 px, ningún texto por debajo de 12 px; controles principales de al menos 44 px; foco visible con el acento.
+- [x] Las animaciones respetan `prefers-reduced-motion`.
+- [x] Selección de barrio, capas, resumen, histórico, exportación, alertas y reactivación siguen funcionando igual (comprobación manual en escritorio y a 390 px).
+- [x] `npm test` y `npm run typecheck` en verde.
 
 ## Notes
 
