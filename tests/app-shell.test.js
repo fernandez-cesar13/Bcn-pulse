@@ -50,16 +50,30 @@ test("metodología, baja y reactivación usan la hoja de estilos y la barra supe
   }
 });
 
+const token = (name) => styles.match(new RegExp(`--${name}:\\s*#([0-9a-f]{6})`))[1];
+const luminance = (hex) => [0, 2, 4].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255)
+  .map((channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
+  .reduce((total, channel, index) => total + channel * [0.2126, 0.7152, 0.0722][index], 0);
+function contrast(one, other) {
+  const [dark, light] = [luminance(one), luminance(other)].sort((a, b) => a - b);
+  return (light + 0.05) / (dark + 0.05);
+}
+
 test("un marcador fuera del barrio elegido se atenúa sin transparencia y su texto conserva el contraste AA", () => {
   const outside = [...styles.matchAll(/[^{}]*\.map-marker\.is-outside[^{}]*\{([^}]*)\}/g)].map(([, body]) => body).join(" ");
   assert.match(outside, /background:\s*#fff/);
   assert.doesNotMatch(outside, /opacity/);
 
   // El texto usa el color de la Capa sobre blanco (la categoría "regular", amarilla, usa --ink).
-  const token = (name) => styles.match(new RegExp(`--${name}:\\s*#([0-9a-f]{6})`))[1];
-  const luminance = (hex) => [0, 2, 4].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255)
-    .map((channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
-    .reduce((total, channel, index) => total + channel * [0.2126, 0.7152, 0.0722][index], 0);
   const names = ["ink", "muted", "bicing", "works", "air-bona", "air-raonablement-bona", "air-desfavorable", "air-molt-desfavorable", "air-extremadament-desfavorable", "air-unknown"];
-  assert.deepEqual(names.filter((name) => 1.05 / (luminance(token(name)) + 0.05) < 4.5), []);
+  assert.deepEqual(names.filter((name) => contrast(token(name), "ffffff") < 4.5), []);
+});
+
+test("un Tramo fuera del barrio elegido se atenúa con una línea más fina, sin transparencia, y contrasta 3:1 con el mapa", () => {
+  const outside = [...styles.matchAll(/[^{}]*\.traffic-tramo-line\.is-outside[^{}]*\{([^}]*)\}/g)].map(([, body]) => body).join(" ");
+  assert.match(outside, /stroke-width/);
+  assert.doesNotMatch(outside, /opacity/);
+
+  const pairs = ["fluido", "denso", "congestionado", "cortado"].flatMap((state) => ["land", "sea"].map((ground) => [state, ground]));
+  assert.deepEqual(pairs.filter(([state, ground]) => contrast(token(`traffic-${state}`), token(ground)) < 3), []);
 });

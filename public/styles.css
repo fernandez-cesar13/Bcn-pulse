@@ -39,8 +39,8 @@
   --air-extremadament-desfavorable: #6b3fa0;
   --air-unknown: #6b7774;
   --traffic-fluido: #3e8750;
-  --traffic-denso: #ab7911;
-  --traffic-congestionado: #cc663d;
+  --traffic-denso: #a87610;
+  --traffic-congestionado: #c96139;
   --traffic-cortado: #b03a3a;
   --bicing: #c2452d;
   --works: #5b4a9e;
@@ -1169,11 +1169,10 @@ details.fold .form { margin-top: 4px; }
   pointer-events: stroke;
 }
 
-.traffic-tramo-line.is-outside { opacity: .4; }
+/* Fuera del barrio elegido: línea más fina, sin transparencia, para que siga a 3:1 sobre el mapa. */
+.traffic-tramo-line.is-outside .traffic-line { stroke-width: 2; }
 .traffic-tramo-line:hover .traffic-line,
 .traffic-tramo-line:focus-visible .traffic-line { stroke-width: 7; }
-.traffic-tramo-line:focus-visible { opacity: 1; }
-.traffic-tramo-line.is-open { opacity: 1; }
 .traffic-tramo-line.is-open .traffic-line { stroke-width: 8; }
 .traffic-tramo-line.is-open .traffic-hit { stroke: var(--accent); stroke-opacity: .35; }
 .traffic-tramo-line { cursor: pointer; }

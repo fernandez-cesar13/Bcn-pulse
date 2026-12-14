@@ -48,6 +48,20 @@ function stringLiterals(source) {
     index += 1;
     return text;
   }
+  // Una barra abre una expresión regular si va detrás de un operador o de return; si no, es una división.
+  function startsRegex() {
+    return /(^|[(,=:[!&|?{};>+]|\breturn)$/.test(source.slice(Math.max(0, index - 200), index).trimEnd());
+  }
+  // Se salta entera: sus comillas (/^l'/) no abren ninguna cadena.
+  function skipRegex() {
+    let inClass = false;
+    for (index += 1; source[index] !== "/" || inClass; index += 1) {
+      if (source[index] === "\\") index += 1;
+      else if (source[index] === "[") inClass = true;
+      else if (source[index] === "]") inClass = false;
+    }
+    index += 1;
+  }
   function scan(stop) {
     let depth = 0;
     while (index < source.length) {
@@ -57,6 +71,7 @@ function stringLiterals(source) {
       if (char === "}") depth -= 1;
       if (char === "/" && source[index + 1] === "/") { index = source.indexOf("\n", index); if (index < 0) return; continue; }
       if (char === "/" && source[index + 1] === "*") { index = source.indexOf("*/", index) + 2; continue; }
+      if (char === "/" && startsRegex()) { skipRegex(); continue; }
       if (char === "\"" || char === "'") { literals.push(readQuoted(char)); continue; }
       if (char === "`") { literals.push(readTemplate()); continue; }
       index += 1;
@@ -79,7 +94,17 @@ const KEY_VARIABLES = {
 // Plantillas cuyo hueco solo toma algunos de esos valores (los grupos de marcadores no existen en tráfico).
 const KEY_TEMPLATES = { "cluster.${layer}": ["bicing", "air", "works"] };
 const KEY_SHAPE = /^[a-z][a-zA-Z]*(\.(\$\{[\w.]+\}|[a-zA-Z0-9]+))+$/;
-const namespaces = new Set(Object.keys(translations.es).map((key) => key.split(".")[0]));
+// Literales con forma de clave que no lo son: dominios de las fuentes.
+const NOT_KEYS = new Set(["gencat.cat", "transparenciacatalunya.cat"]);
+
+// En i18n.js, las claves del propio diccionario no cuentan como usadas: solo el código que va detrás.
+function keySource(path) {
+  const source = read(path);
+  if (path !== "src/i18n.js") return source;
+  const start = source.indexOf("export function chooseLanguage");
+  assert.ok(start > 0, "no se encuentra el final del diccionario en i18n.js");
+  return source.slice(start);
+}
 
 function expandKey(key) {
   if (KEY_TEMPLATES[key]) return KEY_TEMPLATES[key].map((value) => key.replace(/\$\{[\w.]+\}/, value));
@@ -100,8 +125,8 @@ function usedKeys() {
     }
   }
   for (const path of SCRIPTS) {
-    for (const literal of stringLiterals(read(path))) {
-      if (!KEY_SHAPE.test(literal) || !namespaces.has(literal.split(".")[0])) continue;
+    for (const literal of stringLiterals(keySource(path))) {
+      if (!KEY_SHAPE.test(literal) || NOT_KEYS.has(literal)) continue;
       for (const key of expandKey(literal)) keys.add(key);
     }
   }
