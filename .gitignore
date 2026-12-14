@@ -1,1 +1,14 @@
+# Secretos: solo se publica la plantilla sin valores
+.env
+.env.*
+!.env.example
+
+# Base de datos local (contiene correos de las Alertas)
 data/
+*.sqlite
+*.sqlite-*
+
+# Material de trabajo local y configuración de agentes
+.scratch/
+.agents/
+.claude/settings.local.json
