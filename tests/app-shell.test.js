@@ -77,3 +77,11 @@ test("un Tramo fuera del barrio elegido se atenúa con una línea más fina, sin
   const pairs = ["fluido", "denso", "congestionado", "cortado"].flatMap((state) => ["land", "sea"].map((ground) => [state, ground]));
   assert.deepEqual(pairs.filter(([state, ground]) => contrast(token(`traffic-${state}`), token(ground)) < 3), []);
 });
+
+test("el texto de ayuda de los campos tiene color propio y contraste AA sobre el fondo del buscador", () => {
+  const [, body] = styles.match(/::placeholder\s*\{([^}]*)\}/) ?? [null, ""];
+  assert.match(body, /color:\s*var\(--muted\)/);
+  // Firefox atenúa el texto de ayuda por defecto.
+  assert.match(body, /opacity:\s*1/);
+  assert.ok(contrast(token("muted"), token("surface")) >= 4.5);
+});

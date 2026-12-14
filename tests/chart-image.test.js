@@ -459,3 +459,18 @@ function historyForElement(history, element) {
     hasHistory: true
   };
 }
+
+test("las series de la imagen se distinguen del fondo con un contraste de al menos 3:1", () => {
+  const luminance = (hex) => [1, 3, 5].map((start) => parseInt(hex.slice(start, start + 2), 16) / 255)
+    .map((channel) => (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4))
+    .reduce((total, channel, index) => total + channel * [0.2126, 0.7152, 0.0722][index], 0);
+  const at = "2026-01-02T10:00:00Z";
+  const image = (layer, value) => buildChartImage({ barrio, layer, history: { barrio, layer, hasHistory: true, gaps: [], series: [{ identity: "x", label: "X", points: [{ publishedAt: at, value }] }], provenance: {} } });
+  const images = [image("bicing", { mechanicalBikes: 1, electricBikes: 2, docksAvailable: 3 }), image("air", 42), image("traffic", "denso"), image("works", "Fase 1")];
+  for (const svg of images) {
+    const background = luminance(svg.match(/<rect[^>]*fill="(#[0-9a-f]{6})"/)[1]);
+    const marks = [...svg.matchAll(/<circle[^>]*fill="(#[0-9a-f]{6})"/g)].map(([, color]) => color);
+    assert.ok(marks.length > 0);
+    assert.deepEqual(marks.filter((color) => (background + 0.05) / (luminance(color) + 0.05) < 3), []);
+  }
+});

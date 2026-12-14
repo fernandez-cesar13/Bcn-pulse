@@ -937,7 +937,7 @@ function renderNumericChart(history, t) {
   const metrics = history.layer === "bicing"
     ? ["mechanicalBikes", "electricBikes", "docksAvailable"]
     : ["value"];
-  const strokes = { mechanicalBikes: "#eb795d", electricBikes: "#3e8750", docksAvailable: "#2f6fad", value: "#eb795d" };
+  const strokes = { mechanicalBikes: "#c2452d", electricBikes: "#3e8750", docksAvailable: "#2f6fad", value: "#c2452d" };
   const valueFor = (point, metric) => history.layer === "bicing" ? chartNumber(point.value?.[metric]) : chartNumber(point.value);
   const finite = history.series.flatMap((series) => series.points.flatMap((point) => metrics.map((metric) => valueFor(point, metric)))).filter(Number.isFinite);
   if (!finite.length) return `<div class="history-empty">${escapeXml(t("chart.notNumeric"))}</div>`;
@@ -998,7 +998,7 @@ function renderCategoricalChart(history, t) {
       const previousTime = index ? Date.parse(series.points[index - 1].publishedAt ?? "") : time;
       if (y === null || !Number.isFinite(time)) return;
       const x = Math.round(left + (time - first) / (last - first) * (CHART_WIDTH - left - right));
-      circles.push(`<circle cx="${x}" cy="${y}" r="2.5" fill="#eb795d"/>`);
+      circles.push(`<circle cx="${x}" cy="${y}" r="2.5" fill="#c2452d"/>`);
       if (Number.isFinite(previousTime) && time - previousTime > CHART_GAP_MS) {
         if (segment.length > 1) segments.push(segment.join(" "));
         segment = [`${x},${y}`];
@@ -1008,7 +1008,7 @@ function renderCategoricalChart(history, t) {
     });
     if (segment.length > 1) segments.push(segment.join(" "));
     return [
-      ...segments.map((points) => `<polyline points="${points}" fill="none" stroke="#eb795d" stroke-width="1.8"/>`),
+      ...segments.map((points) => `<polyline points="${points}" fill="none" stroke="#c2452d" stroke-width="1.8"/>`),
       ...circles
     ];
   });

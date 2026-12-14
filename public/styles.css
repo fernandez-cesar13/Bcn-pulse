@@ -76,6 +76,12 @@ select {
   color: inherit;
 }
 
+/* El gris que pone cada navegador no llega a AA sobre --surface. */
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
 a { color: var(--accent); }
 
 /* Las secciones fijan su propio display: sin esto, el atributo hidden no las ocultaría. */
