@@ -3,6 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "test": "node --test",
     "typecheck": "node --check src/domain.js && node --check src/map-view.js && node --check src/layer-selection.js && node --check src/location.js && node --check src/observed-works.js && node --check src/bottom-sheet.js && node --check src/barrio-search.js && node --check src/marker-clusters.js && node --check src/panel-tabs.js && node --check src/summary-cards.js && node --check src/element-detail.js && node --check src/url-state.js && node --check src/i18n.js && node --check public/app.js && node --check public/page-language.js && node --check public/unsubscribe.js && node --check public/reactivate.js && node --check server.js",

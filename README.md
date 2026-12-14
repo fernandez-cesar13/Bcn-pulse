@@ -1,52 +1,104 @@
 # BCN Pulse
 
-Aplicación web pública para consultar datos oficiales de Barcelona por
-**Barrio**, con capas de Bicing, calidad del aire, tráfico y obras.
+[English](README.en.md)
 
-## Requisitos
+BCN Pulse es una web que reúne en un mapa datos oficiales de Barcelona sobre Bicing, calidad del aire, tráfico y obras, barrio a barrio. Está pensada para vecinos y entidades que quieren saber qué pasa en su barrio con datos que puedan citar, sin valores inventados ni interpolados.
 
-- Node.js 22.5 o posterior, por el uso de `node:sqlite`.
+Es un proyecto de portfolio: el cliente y el [briefing](bcn-pulse-briefing-cliente.md) son ficticios; los datos son reales.
 
-## Arranque local
+<!-- Capturas pendientes: ver docs/img/README.md
+![Mapa de Barcelona con la capa Bicing](docs/img/mapa.png)
+![Resumen de un barrio](docs/img/barrio.png)
+![Histórico de una estación](docs/img/historico.png)
+![BCN Pulse en el móvil](docs/img/movil.png)
+![Recorrido por la aplicación](docs/img/demo.gif)
+-->
+
+## Qué hace
+
+- **Bicing:** bicis mecánicas, bicis eléctricas y anclajes libres por estación, desde el GBFS oficial. Funciona sin configurar nada.
+- **Calidad del aire:** estaciones de medición con su categoría según la tabla ICQA de la Generalitat.
+- **Tráfico:** estado de los tramos principales: fluido, denso, congestionado o cortado.
+- **Obras:** ubicación, fechas y afectación, indicando qué campos no publica la fuente.
+- **Resumen e histórico** de cada uno de los 73 barrios, con los huecos a la vista.
+- **Alertas por correo** de aire malo u obra nueva, con verificación, un aviso diario como máximo y baja con un clic.
+- **Exportación** de los datos en CSV y del gráfico como imagen.
+- **Catalán y castellano**, también en los gráficos exportados.
+
+Las capas de aire, tráfico y obras necesitan hoy que indiques la URL de su fuente. Sin ella aparecen como no disponibles.
+
+## Arranque en local
+
+Necesitas Node.js 22.13 o posterior. No hay dependencias que instalar ni paso de compilación.
+
+```bash
+npm start
+```
+
+Abre <http://localhost:4173>.
+
+Para configurar fuentes o correo, copia `.env.example` como `.env`, rellena lo que necesites y arranca así:
+
+```bash
+node --env-file=.env server.js
+```
+
+### Tests
 
 ```bash
 npm test
 npm run typecheck
-npm start
 ```
 
-Después, abre <http://localhost:4173>.
+`npm test` usa `node:test` y no llama a ninguna fuente externa. `npm run typecheck` solo comprueba la sintaxis.
 
-La aplicación arranca con los datos de las fuentes no configuradas como
-`Datos no disponibles`. Bicing usa su fuente pública configurada en el código;
-para calidad del aire, tráfico y obras hay que proporcionar las URLs de sus
-APIs:
+## Arquitectura
 
-```bash
-AIR_QUALITY_API_URL="https://..." \
-TRAFFIC_API_URL="https://..." \
-WORKS_API_URL="https://..." \
-npm start
+```
+fuente oficial → normalizador de la capa → servidor HTTP → mapa SVG en el navegador
+                                               ↓
+                              SQLite (histórico, alertas, obras vistas)
 ```
 
-## Configuración opcional
+- **Un adaptador por capa.** Cada fuente se traduce a un formato común con su procedencia y su hora publicada. La interfaz no conoce los formatos externos. Bicing ya tiene su fuente integrada; las de las otras tres capas están pendientes.
+- **Dominio** (`src/domain.js`): normaliza los datos y decide cuándo están desactualizados. La clasificación del aire está en `src/air-quality.js`.
+- **Servidor** (`server.js`): HTTP de Node, sin framework. Si una fuente falla, sirve el último dato válido y lo marca como desactualizado.
+- **Base de datos** (`src/storage.js`): SQLite con `node:sqlite`, en `data/`, fuera de git.
+- **Interfaz** (`public/`): HTML, CSS y JavaScript sin dependencias npm, con un mapa SVG propio.
 
-- `PORT`: puerto HTTP (por defecto, `4173`).
-- `SQLITE_PATH`: fichero SQLite para alertas e histórico (por defecto,
-  `data/bcn-pulse.sqlite`).
-- `APP_URL`: URL pública usada en los enlaces de correo.
-- `SOURCE_RETRIES` y `SOURCE_RETRY_DELAY_MS`: reintentos de ingesta.
-- `TECHNICAL_CONTACT_EMAIL` y `TECHNICAL_CONTACT_WEBHOOK_URL`: avisos de
-  fallos de ingesta.
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_STARTTLS`, `SMTP_USER`,
-  `SMTP_PASSWORD` y `SMTP_FROM`: transporte de correo. Sin `SMTP_HOST`, las
-  solicitudes de alertas no se envían.
+Las decisiones están en [`docs/adr/`](docs/adr/), el vocabulario en [`GLOSSARY.md`](GLOSSARY.md) y el tratamiento de los datos en [`docs/metodologia.md`](docs/metodologia.md).
 
-## Documentación
+## Datos y licencias
 
-- `GLOSSARY.md`: vocabulario compartido del dominio.
-- `docs/adr/`: decisiones de diseño.
-- `.scratch/bcn-pulse/spec.md`: especificación del producto.
-- `.scratch/bcn-pulse/issues/`: tickets de implementación.
-- `docs/metodologia.md`: fuentes, cobertura y límites.
-- `docs/operaciones-y-costes.md`: operación, correo y costes.
+Licencias consultadas el 14-12-2026 en las fichas oficiales.
+
+| Datos | Fuente | Licencia |
+|---|---|---|
+| Bicing | [GBFS de Bicing](https://barcelona.publicbikesystem.net/customer/gbfs/v2/gbfs.json) | El feed no declara ninguna. Los [mismos datos en Open Data BCN](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/estat-estacions-bicing) son CC BY 4.0, pero allí exigen token |
+| Calidad del aire | [Generalitat de Catalunya, XVPCA](https://analisi.transparenciacatalunya.cat/d/tasf-thgu) | [Llicència oberta d'ús d'informació - Catalunya](https://administraciodigital.gencat.cat/ca/dades/dades-obertes/informacio-practica/llicencies/) |
+| Tráfico | [Open Data BCN, estado de los tramos](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/trams) | CC BY 4.0 |
+| Obras | [Open Data BCN, obras](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres) | CC BY 4.0 |
+| Límites de los barrios | [Open Data BCN, unidades administrativas](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/20170706-districtes-barris) | CC BY 4.0 |
+
+Fuentes: Ajuntament de Barcelona y Generalitat de Catalunya. Ninguna de las dos participa en este proyecto ni lo avala.
+
+## Cómo se ha hecho
+
+Yo especifico, orquesto y reviso; los agentes escriben el código. Empecé con OpenCode y ahora uso Claude Code.
+
+1. El briefing se convierte en una [especificación](.scratch/bcn-pulse/spec.md) y en decisiones de diseño (ADR).
+2. La especificación se divide en [tickets](.scratch/bcn-pulse/issues/) con criterios de aceptación, cada uno abarcable en una sesión.
+3. El agente implementa con tests, y cada cambio se revisa contra los estándares del proyecto y contra la especificación.
+4. Yo apruebo el resultado. Las reglas que siguen los agentes están en [`CLAUDE.md`](CLAUDE.md) y [`AGENTS.md`](AGENTS.md).
+
+## Limitaciones conocidas
+
+- Aire, tráfico y obras no tienen aún una fuente por defecto. Las de tráfico y obras de la tabla necesitan además un adaptador propio: poner su URL no basta.
+- El servidor consulta las fuentes cuando alguien visita la web. Sin visitas no se guarda histórico ni se envían alertas.
+- Los rebotes permanentes de correo todavía no se detectan solos.
+- PM10, PM2,5 y O₃ horarios no se clasifican, porque la tabla ICQA exige medias de varias horas.
+- Faltan las comprobaciones manuales de lanzamiento: navegadores, rendimiento en 4G y contraste con las fuentes oficiales.
+
+## Licencia
+
+El código se publica con licencia [MIT](LICENSE), a nombre de César Fernández. Los datos conservan la licencia de su fuente.
