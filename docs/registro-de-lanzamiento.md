@@ -25,7 +25,7 @@ Tres sesiones en momentos distintos: mañana, tarde y otro día. En cada sesión
 | Capa | Fuente canónica |
 |---|---|
 | Bicing | [GBFS Bicing](https://barcelona.publicbikesystem.net/customer/gbfs/v2/en/) |
-| Calidad del aire | [Generalitat de Catalunya](https://mediambient.gencat.cat/ca/05_ambits_dactuacio/atmosfera/qualitat_de_laire/) |
+| Calidad del aire | [Open Data Barcelona](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/qualitat-aire-detall-bcn) |
 | Tráfico | [Open Data Barcelona — itineraris](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/itineraris) |
 | Obras | [Open Data Barcelona — obres](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres) |
 

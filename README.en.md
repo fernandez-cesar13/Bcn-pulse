@@ -17,7 +17,7 @@ This is a portfolio project: the client and the [briefing](bcn-pulse-briefing-cl
 ## What it does
 
 - **Bicing (bike sharing):** mechanical bikes, electric bikes and free docks per station, from the official GBFS feed. Works with no configuration.
-- **Air quality:** measuring stations with their category from the Catalan Government's ICQA table.
+- **Air quality:** measuring stations, from Open Data BCN, with their category from the Catalan Government's ICQA table. No configuration needed either.
 - **Traffic:** state of the main road sections: flowing, dense, congested or closed.
 - **Roadworks:** location, dates and impact, stating which fields the source does not publish.
 - **Summary and history** for each of the 73 neighbourhoods, with gaps left visible.
@@ -25,7 +25,7 @@ This is a portfolio project: the client and the [briefing](bcn-pulse-briefing-cl
 - **Export** of the data as CSV and of the chart as an image.
 - **Catalan and Spanish** interface, including exported charts.
 
-The air, traffic and roadworks layers currently need you to provide the URL of their source. Without it they show as unavailable.
+The traffic and roadworks layers currently need you to provide the URL of their source. Without it they show as unavailable.
 
 ## Running it locally
 
@@ -60,7 +60,7 @@ official source → layer normaliser → HTTP server → SVG map in the browser
                         SQLite (history, alerts, known roadworks)
 ```
 
-- **One adapter per layer.** Each source is translated into a common format that keeps its provenance and published time. The interface knows nothing about external formats. Bicing has its source built in; those for the other three layers are pending.
+- **One adapter per layer.** Each source is translated into a common format that keeps its provenance and published time. The interface knows nothing about external formats. Bicing and air have their sources built in; those for traffic and roadworks are pending.
 - **Domain** (`src/domain.js`): normalises the data and decides when it is out of date. Air classification lives in `src/air-quality.js`.
 - **Server** (`server.js`): plain Node HTTP, no framework. If a source fails, it serves the last valid data marked as out of date.
 - **Database** (`src/storage.js`): SQLite through `node:sqlite`, stored in `data/`, outside git.
@@ -75,12 +75,12 @@ Licences checked on the official pages on 14 December 2026.
 | Data | Source | Licence |
 |---|---|---|
 | Bike sharing | [Bicing GBFS](https://barcelona.publicbikesystem.net/customer/gbfs/v2/gbfs.json) | The feed declares none. The [same data on Open Data BCN](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/estat-estacions-bicing) is CC BY 4.0 but requires a token there |
-| Air quality | [Generalitat de Catalunya, XVPCA](https://analisi.transparenciacatalunya.cat/d/tasf-thgu) | [Open information licence - Catalonia](https://administraciodigital.gencat.cat/ca/dades/dades-obertes/informacio-practica/llicencies/) |
+| Air quality | Open Data BCN: [readings](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/qualitat-aire-detall-bcn) and [stations](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/qualitat-aire-estacions-bcn) | CC BY 4.0 |
 | Traffic | [Open Data BCN, road sections](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/trams) | CC BY 4.0 |
 | Roadworks | [Open Data BCN, roadworks](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres) | CC BY 4.0 |
 | Neighbourhood boundaries | [Open Data BCN, administrative units](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/20170706-districtes-barris) | CC BY 4.0 |
 
-Sources: Ajuntament de Barcelona and Generalitat de Catalunya. Neither is involved in this project or endorses it.
+Source: Ajuntament de Barcelona. The air category table belongs to the Generalitat de Catalunya. Neither is involved in this project or endorses it.
 
 ## How it was made
 
@@ -93,7 +93,8 @@ I specify, orchestrate and review; agents write the code. I started with OpenCod
 
 ## Known limitations
 
-- Air, traffic and roadworks have no default source yet. The traffic and roadworks sources in the table also need their own adapter: setting the URL is not enough.
+- Traffic and roadworks have no default source yet. The ones in the table also need their own adapter: setting the URL is not enough.
+- Air data arrives a little over an hour late, as its source publishes it.
 - The server queries the sources when someone visits the site. With no visits, no history is stored and no alerts are sent.
 - Permanent email bounces are not detected automatically yet.
 - Hourly PM10, PM2.5 and O₃ values are not classified, because the ICQA table requires averages over several hours.
