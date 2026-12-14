@@ -4,16 +4,16 @@
 
 **Blocked by:** 05 — Pestañas del barrio; 06 — Ficha de elemento; 07 — Estado en la URL
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Spec:** historias 39 y 42; decisiones "i18n" y "Accesibilidad"; testing "i18n".
 
-- [ ] No quedan textos visibles escritos a mano en `public/app.js` ni en el HTML: todo usa claves de `i18n.js` (incluidos los `aria-label`, los mensajes de formularios, las opciones de exportación y los estados).
-- [ ] Cada clave existe en `ca` y `es`; se eliminan las que dejan de usarse (portada, etc.).
-- [ ] Un test recorre las claves que usa la interfaz y comprueba que existen en los dos idiomas.
-- [ ] `metodologia.html`, `unsubscribe.html` y `reactivate.html` usan el mismo `styles.css` y la misma barra superior, y cumplen los mínimos de tamaño y contraste.
-- [ ] Revisión del contraste AA de textos y controles en el sistema visual final.
-- [ ] `npm test` y `npm run typecheck` en verde; comprobación manual en catalán y en castellano.
+- [x] No quedan textos visibles escritos a mano en `public/app.js` ni en el HTML: todo usa claves de `i18n.js` (incluidos los `aria-label`, los mensajes de formularios, las opciones de exportación y los estados).
+- [x] Cada clave existe en `ca` y `es`; se eliminan las que dejan de usarse (portada, etc.).
+- [x] Un test recorre las claves que usa la interfaz y comprueba que existen en los dos idiomas.
+- [x] `metodologia.html`, `unsubscribe.html` y `reactivate.html` usan el mismo `styles.css` y la misma barra superior, y cumplen los mínimos de tamaño y contraste.
+- [x] Revisión del contraste AA de textos y controles en el sistema visual final.
+- [x] `npm test` y `npm run typecheck` en verde; comprobación manual en catalán y en castellano.
 
 ## Notes
 
@@ -31,3 +31,11 @@ Comprobación manual del 2026-12-14: la hizo Claude en Chrome y Cesar la aceptó
 - Contraste: los marcadores y los Tramos de fuera del barrio elegido ya no usan transparencia (e3e7f3e y el commit siguiente).
 - Sin probar: Firefox, un móvil real, un lector de pantalla, y la baja o la reactivación con un enlace válido.
 - El texto de los gráficos SVG queda para el ticket 09.
+
+## Resolución
+
+Implementado en d48c3ca y ca1099d, y completado en 8cf2293, e3e7f3e, 5cca104 y c2d8b81. Verificación independiente: PASA sobre c2d8b81, en la cuarta ronda.
+
+- Los textos que BCN Pulse añade a los datos (claves `data.*` de `src/i18n.js`) se guardan y se exportan al CSV en castellano, y se traducen al mostrarlos. El texto en castellano es la clave: si se reescribe, lo ya guardado deja de traducirse.
+- Lo de fuera del barrio elegido se atenúa sin transparencia: marcadores blancos con borde del color de la Capa y Tramos con la línea más fina. Sustituye al 40 % de opacidad del ticket 04.
+- Los nombres de las categorías ICQA siguen en `src/air-quality.js`, en los dos idiomas.
