@@ -17,8 +17,9 @@ export const AIR_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 // Open Data BCN publica cada hora con algo más de una hora de retraso (ADR 0006).
 export const AIR_STALE_AFTER_MS = 3 * 60 * 60 * 1000;
 export const AIR_CANONICAL_SOURCE = "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/qualitat-aire-detall-bcn";
+export const TRAFFIC_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 export const TRAFFIC_STALE_AFTER_MS = 15 * 60 * 1000;
-export const TRAFFIC_CANONICAL_SOURCE = "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/itineraris";
+export const TRAFFIC_CANONICAL_SOURCE = "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/trams";
 export const TRAFFIC_STATES = Object.freeze(["fluido", "denso", "congestionado", "cortado"]);
 export const WORKS_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 export const WORKS_CANONICAL_SOURCE = "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres";
@@ -158,24 +159,22 @@ function historicalValue(layer, observation) {
   };
 }
 
-function sameObservation(layer, first, second) {
-  return historyIdentity(layer, first.observation) === historyIdentity(layer, second.observation)
-    && (observationTime(first) ?? first.capturedAt ?? null) === (observationTime(second) ?? second.capturedAt ?? null);
+// Dos entradas con la misma clave son la misma Observación.
+function observationKey(layer, entry) {
+  return JSON.stringify([historyIdentity(layer, entry.observation), observationTime(entry) ?? entry.capturedAt ?? null]);
 }
 
 export function queryHistorical(store, { layer, barrioId = null, barrio = null } = {}) {
   if (!HISTORY_LAYERS.includes(layer)) throw new Error("Unknown layer");
   if (barrioId && !barrios.some((item) => item.id === barrioId)) throw new Error("Unknown barrio");
-  const all = store.entries(layer);
-  const unique = [];
-  for (const entry of all) {
-    if (unique.some((candidate) => sameObservation(layer, candidate, entry))) {
-      const duplicate = unique.find((candidate) => sameObservation(layer, candidate, entry));
-      if (duplicate.origin === "captured" && entry.origin === "published") unique[unique.indexOf(duplicate)] = entry;
-      continue;
-    }
-    unique.push(entry);
+  // Por clave y no comparando pares: el tráfico suma cientos de observaciones cada cinco minutos.
+  const byKey = new Map();
+  for (const entry of store.entries(layer)) {
+    const key = observationKey(layer, entry);
+    const known = byKey.get(key);
+    if (!known || known.origin === "captured" && entry.origin === "published") byKey.set(key, entry);
   }
+  const unique = [...byKey.values()];
   const result = {
     status: unique.length ? DATA_STATUS.AVAILABLE : DATA_STATUS.UNAVAILABLE,
     observations: unique.map(({ observation, origin, source, publishedAt, capturedAt }) => ({
@@ -505,7 +504,8 @@ export function normalizeTrafficFeed(feed, now = Date.now()) {
       name: firstValue(row, ["name", "tramoName", "segmentName", "nom"]) ?? "Tramo sin nombre",
       state,
       geometry: row.geometry ?? (row.coordinates ? { type: "LineString", coordinates: row.coordinates } : null),
-      observedAt: firstValue(row, ["observedAt", "observed_at", "timestamp", "data"]) ?? null
+      observedAt: firstValue(row, ["observedAt", "observed_at", "timestamp", "data"]) ?? null,
+      publishedAt: firstValue(row, ["publishedAt", "published_at"]) ?? null
     }];
   });
   return createTrafficLayerResult({

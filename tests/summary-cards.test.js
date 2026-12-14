@@ -176,3 +176,10 @@ test("la Procedencia de la tarjeta incluye las limitaciones publicadas de sus el
   assert.match(card.provenance, /Limitaciones/);
   assert.doesNotMatch(describeSummaryCard(summaryWith({}), "bicing", { language: "es" }).provenance, /Limitaciones/);
 });
+
+test("un barrio cuyos Tramos no traen dato no dice que no haya Tramos publicados", () => {
+  const traffic = { status: DATA_STATUS.AVAILABLE, publishedAt: "2026-01-02T10:00:00Z", source: "https://transit.example", observations: [] };
+
+  assert.equal(describeSummaryCard(summaryWith({ traffic }), "traffic", { language: "es" }).main, "Ningún Tramo con estado publicado en el barrio");
+  assert.equal(describeSummaryCard(summaryWith({ traffic }), "traffic", { language: "ca" }).main, "Cap Tram amb estat publicat al barri");
+});

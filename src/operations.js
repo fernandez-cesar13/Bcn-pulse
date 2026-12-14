@@ -17,3 +17,18 @@ export function createRetryPolicy({ retries = DEFAULT_RETRIES, delayMs = 250 } =
     }
   };
 }
+
+// Como mucho un refresco por intervalo, termine bien o mal: todas las visitas comparten su resultado.
+export function createRefreshLimiter({ intervalMs, now = Date.now }) {
+  let startedAt = -Infinity;
+  let lastRefresh = null;
+  return {
+    run(operation) {
+      if (now() - startedAt >= intervalMs) {
+        startedAt = now();
+        lastRefresh = operation();
+      }
+      return lastRefresh;
+    }
+  };
+}

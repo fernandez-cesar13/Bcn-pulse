@@ -1,5 +1,6 @@
 import { AIR_CANONICAL_SOURCE } from "./domain.js";
 import { airStations } from "./fixtures/air-stations.js";
+import { madridInstants } from "./madrid-time.js";
 
 export const AIR_OPEN_DATA_BCN_URL = "https://opendata-ajuntament.barcelona.cat/data/dataset/0582a266-ea06-4cc5-a219-913b22484e40/resource/c2032e7c-10ee-4c69-84d3-9e8caf9ca97a/download";
 
@@ -10,23 +11,12 @@ const UNITS = Object.freeze({ 1: "µg/m³", 6: "mg/m³", 8: "µg/m³", 9: "µg/m
 
 const REQUIRED_COLUMNS = ["ESTACIO", "CODI_CONTAMINANT", "ANY", "MES", "DIA", "H01", "V01", "H24", "V24"];
 
-const madridClock = new Intl.DateTimeFormat("en-US", {
-  timeZone: "Europe/Madrid", hourCycle: "h23",
-  year: "numeric", month: "numeric", day: "numeric", hour: "numeric"
-});
-
-function madridOffsetMs(instant) {
-  const parts = Object.fromEntries(madridClock.formatToParts(instant).map(({ type, value }) => [type, Number(value)]));
-  return Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour) - instant;
-}
-
 // La fuente publica horas de reloj de Barcelona, sin zona; H24 es la medianoche del día siguiente.
 // Devuelve null para la hora que no existe al adelantar el reloj. Al atrasarlo, la hora repetida
 // es ambigua en la fuente y se toma la segunda.
-function madridInstant(year, month, day, hour) {
-  const clock = Date.UTC(year, month - 1, day, hour);
-  const instant = clock - madridOffsetMs(clock - madridOffsetMs(clock));
-  return instant + madridOffsetMs(instant) === clock ? new Date(instant).toISOString() : null;
+function readingInstant(year, month, day, hour) {
+  const instant = madridInstants(year, month, day, hour).at(-1);
+  return instant === undefined ? null : new Date(instant).toISOString();
 }
 
 function parseRows(csv) {
@@ -45,7 +35,7 @@ function validatedReadings(row, measurement) {
   return Array.from({ length: 24 }, (_, index) => String(index + 1).padStart(2, "0")).flatMap((hour) => {
     const value = row[`H${hour}`];
     if (value === "" || row[`V${hour}`] !== "V") return [];
-    const readingTime = madridInstant(Number(row.ANY), Number(row.MES), Number(row.DIA), Number(hour));
+    const readingTime = readingInstant(Number(row.ANY), Number(row.MES), Number(row.DIA), Number(hour));
     return readingTime ? [{ ...measurement, value, observedAt: readingTime, publishedAt: readingTime }] : [];
   });
 }

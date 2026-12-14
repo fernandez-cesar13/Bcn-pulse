@@ -3,12 +3,13 @@ import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AIR_CANONICAL_SOURCE, AIR_REFRESH_INTERVAL_MS, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, WORKS_CANONICAL_SOURCE, DATA_STATUS, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed, createWorksTracker, createWorksLayerResult, createHistoricalStore, queryHistorical, filterAirObservationsByBarrio, filterWorksObservationsByBarrio } from "./src/domain.js";
+import { AIR_CANONICAL_SOURCE, AIR_REFRESH_INTERVAL_MS, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, TRAFFIC_REFRESH_INTERVAL_MS, WORKS_CANONICAL_SOURCE, DATA_STATUS, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed, createWorksTracker, createWorksLayerResult, createHistoricalStore, queryHistorical, filterAirObservationsByBarrio, filterWorksObservationsByBarrio } from "./src/domain.js";
 import { AIR_OPEN_DATA_BCN_URL, airFeedFromOpenDataBcn } from "./src/air-open-data-bcn.js";
+import { TRAFFIC_OPEN_DATA_BCN_URL, trafficFeedFromOpenDataBcn } from "./src/traffic-open-data-bcn.js";
 import { ingestObservedWorks } from "./src/observed-works.js";
 import { barrios } from "./src/fixtures/barrios.js";
 import { ALERT_CONDITIONS, createAlertService } from "./src/alerts.js";
-import { createRetryPolicy } from "./src/operations.js";
+import { createRefreshLimiter, createRetryPolicy } from "./src/operations.js";
 import { createSQLiteStateStore } from "./src/storage.js";
 import { createSmtpTransport } from "./src/email.js";
 
@@ -25,6 +26,8 @@ let lastBicingResult = null;
 let lastAirResult = null;
 let lastAirFetchAt = -Infinity;
 let lastTrafficResult = null;
+let lastTrafficOmissions = "";
+const trafficRefresh = createRefreshLimiter({ intervalMs: TRAFFIC_REFRESH_INTERVAL_MS });
 let lastWorksResult = null;
 const databaseFile = process.env.SQLITE_PATH ?? join(root, "data", "bcn-pulse.sqlite");
 mkdirSync(dirname(databaseFile), { recursive: true });
@@ -46,9 +49,11 @@ const sourceRetryPolicy = createRetryPolicy({
   delayMs: Number(process.env.SOURCE_RETRY_DELAY_MS ?? 250)
 });
 
+const sourceTimeoutMs = Number(process.env.SOURCE_TIMEOUT_MS ?? 10_000);
+
 async function fetchWithLimitedRetries(url) {
   const result = await sourceRetryPolicy.run(async () => {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: AbortSignal.timeout(sourceTimeoutMs) });
     if (!response.ok) throw new Error(`Source responded ${response.status}`);
     return response;
   });
@@ -183,11 +188,9 @@ async function bicingResponse(response) {
   }
 }
 
-// Open Data BCN publica CSV; una fuente propia en AIR_QUALITY_API_URL puede dar ese CSV o JSON.
-function airFeedFrom(body, url) {
-  if (!/^\s*[[{]/.test(body)) {
-    return airFeedFromOpenDataBcn(body, url === AIR_OPEN_DATA_BCN_URL ? {} : { source: url });
-  }
+// Open Data BCN publica texto; una fuente propia en *_API_URL puede dar ese mismo formato o JSON.
+function feedFrom(body, url, { officialUrl, translate }) {
+  if (!/^\s*[[{]/.test(body)) return translate(body, url === officialUrl ? {} : { source: url });
   const payload = JSON.parse(body);
   return Array.isArray(payload) ? { source: url, data: payload } : { ...payload, source: payload.source ?? url };
 }
@@ -197,7 +200,7 @@ async function airResponse(response) {
     if (Date.now() - lastAirFetchAt < AIR_REFRESH_INTERVAL_MS) return json(response, 200, createAirQualityLayerResult(lastAirResult));
     const url = process.env.AIR_QUALITY_API_URL || AIR_OPEN_DATA_BCN_URL;
     const sourceResponse = await fetchWithLimitedRetries(url);
-    const result = normalizeAirQualityFeed(airFeedFrom(await sourceResponse.text(), url));
+    const result = normalizeAirQualityFeed(feedFrom(await sourceResponse.text(), url, { officialUrl: AIR_OPEN_DATA_BCN_URL, translate: airFeedFromOpenDataBcn }));
     lastAirResult = result;
     if (result.status !== DATA_STATUS.UNAVAILABLE) lastAirFetchAt = Date.now();
     historicalStore.record("air", result);
@@ -213,22 +216,41 @@ async function airResponse(response) {
   }
 }
 
+// Solo se registra cuando cambia, para no repetir cada cinco minutos los mismos Tramos.
+function logTrafficOmissions({ withoutGeometry, unknownStates }) {
+  const omissions = [
+    withoutGeometry.length ? `sin geometría: ${withoutGeometry.join(", ")}` : null,
+    unknownStates.length ? `con código desconocido: ${unknownStates.map(({ tramoId, code }) => `${tramoId} (${code})`).join(", ")}` : null
+  ].filter(Boolean).join("; ");
+  if (omissions && omissions !== lastTrafficOmissions) console.warn(`[BCN Pulse] Tramos que no se muestran, ${omissions}`);
+  lastTrafficOmissions = omissions;
+}
+
+async function refreshTraffic() {
+  const url = process.env.TRAFFIC_API_URL || TRAFFIC_OPEN_DATA_BCN_URL;
+  const sourceResponse = await fetchWithLimitedRetries(url);
+  try {
+    const feed = feedFrom(await sourceResponse.text(), url, { officialUrl: TRAFFIC_OPEN_DATA_BCN_URL, translate: trafficFeedFromOpenDataBcn });
+    if (feed.omitted) logTrafficOmissions(feed.omitted);
+    const result = normalizeTrafficFeed(feed);
+    if (result.status === DATA_STATUS.UNAVAILABLE) throw new Error("Traffic source without any published state");
+    lastTrafficResult = result;
+    historicalStore.record("traffic", result);
+  } catch (error) {
+    console.error("[BCN Pulse] no se pudo procesar la respuesta de tráfico", error);
+    throw error;
+  }
+}
+
 async function trafficResponse(response) {
   try {
-    if (!process.env.TRAFFIC_API_URL) throw new Error("Traffic source not configured");
-    const sourceResponse = await fetchWithLimitedRetries(process.env.TRAFFIC_API_URL);
-    const result = normalizeTrafficFeed(await sourceResponse.json());
-    if (result.status !== "unavailable") lastTrafficResult = result;
-    if (result.status !== "unavailable") historicalStore.record("traffic", result);
-    response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-    response.end(JSON.stringify(result));
+    await trafficRefresh.run(refreshTraffic);
   } catch {
-    response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-    const result = lastTrafficResult
-      ? createTrafficLayerResult(lastTrafficResult)
-      : { status: "unavailable", observations: [], publishedAt: null, source: TRAFFIC_CANONICAL_SOURCE };
-    response.end(JSON.stringify(result));
+    // El fallo ya está registrado; se sirve la última observación válida, si la hay.
   }
+  return json(response, 200, lastTrafficResult
+    ? createTrafficLayerResult(lastTrafficResult)
+    : { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null, source: TRAFFIC_CANONICAL_SOURCE });
 }
 
 async function worksResponse(response) {

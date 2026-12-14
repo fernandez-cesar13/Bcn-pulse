@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chooseLanguage, createLanguageStore, translations } from "../src/i18n.js";
-import { createRetryPolicy } from "../src/operations.js";
+import { createRefreshLimiter, createRetryPolicy } from "../src/operations.js";
 import { barrios } from "../src/fixtures/barrios.js";
 import { createMapProjection } from "../src/map-view.js";
 
@@ -45,6 +45,26 @@ test("los reintentos tienen un máximo y no reintentan tras un éxito", async ()
     return "ok";
   });
   assert.deepEqual(success, { ok: true, attempts: 1, value: "ok" });
+});
+
+test("las visitas comparten un refresco por intervalo, también si llegan a la vez o la fuente falla", async () => {
+  let time = 0;
+  let downloads = 0;
+  const limiter = createRefreshLimiter({ intervalMs: 300_000, now: () => time });
+  const visit = () => limiter.run(async () => {
+    downloads += 1;
+    if (downloads === 2) throw new Error("source down");
+    return downloads;
+  });
+
+  assert.deepEqual(await Promise.all([visit(), visit(), visit()]), [1, 1, 1]);
+  time = 299_999;
+  assert.equal(await visit(), 1);
+  time = 300_000;
+  await assert.rejects(visit(), /source down/);
+  await assert.rejects(visit(), /source down/);
+  time = 600_000;
+  assert.equal(await visit(), 3);
 });
 
 test("los marcadores y las geometrías usan la misma proyección oficial", () => {
