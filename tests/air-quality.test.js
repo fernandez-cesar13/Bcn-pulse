@@ -398,7 +398,7 @@ test("la hora 24:00 se conserva y no evita la advertencia de dato desactualizado
   const endOfDay = new Date("2026-11-30T00:00:00");
   endOfDay.setDate(endOfDay.getDate() + 1);
   const fresh = normalizeAirQualityFeed([row], endOfDay.getTime() + 30 * 60 * 1000);
-  const stale = normalizeAirQualityFeed([row], endOfDay.getTime() + 2 * 60 * 60 * 1000);
+  const stale = normalizeAirQualityFeed([row], endOfDay.getTime() + 4 * 60 * 60 * 1000);
 
   assert.equal(fresh.observations[0].observedAt, "2026-11-30T24:00:00");
   assert.equal(fresh.observations[0].category, "bona");

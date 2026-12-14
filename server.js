@@ -3,7 +3,8 @@ import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { AIR_CANONICAL_SOURCE, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, WORKS_CANONICAL_SOURCE, DATA_STATUS, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed, createWorksTracker, createWorksLayerResult, createHistoricalStore, queryHistorical, filterAirObservationsByBarrio, filterWorksObservationsByBarrio } from "./src/domain.js";
+import { AIR_CANONICAL_SOURCE, AIR_REFRESH_INTERVAL_MS, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, WORKS_CANONICAL_SOURCE, DATA_STATUS, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed, createWorksTracker, createWorksLayerResult, createHistoricalStore, queryHistorical, filterAirObservationsByBarrio, filterWorksObservationsByBarrio } from "./src/domain.js";
+import { AIR_OPEN_DATA_BCN_URL, airFeedFromOpenDataBcn } from "./src/air-open-data-bcn.js";
 import { ingestObservedWorks } from "./src/observed-works.js";
 import { barrios } from "./src/fixtures/barrios.js";
 import { ALERT_CONDITIONS, createAlertService } from "./src/alerts.js";
@@ -22,6 +23,7 @@ const bicingFeeds = {
 };
 let lastBicingResult = null;
 let lastAirResult = null;
+let lastAirFetchAt = -Infinity;
 let lastTrafficResult = null;
 let lastWorksResult = null;
 const databaseFile = process.env.SQLITE_PATH ?? join(root, "data", "bcn-pulse.sqlite");
@@ -181,15 +183,23 @@ async function bicingResponse(response) {
   }
 }
 
+// Open Data BCN publica CSV; una fuente propia en AIR_QUALITY_API_URL puede dar ese CSV o JSON.
+function airFeedFrom(body, url) {
+  if (!/^\s*[[{]/.test(body)) {
+    return airFeedFromOpenDataBcn(body, url === AIR_OPEN_DATA_BCN_URL ? {} : { source: url });
+  }
+  const payload = JSON.parse(body);
+  return Array.isArray(payload) ? { source: url, data: payload } : { ...payload, source: payload.source ?? url };
+}
+
 async function airResponse(response) {
   try {
-    if (!process.env.AIR_QUALITY_API_URL) throw new Error("Air source not configured");
-    const sourceResponse = await fetchWithLimitedRetries(process.env.AIR_QUALITY_API_URL);
-    const payload = await sourceResponse.json();
-    const result = normalizeAirQualityFeed(Array.isArray(payload)
-      ? { source: process.env.AIR_QUALITY_API_URL, data: payload }
-      : { ...payload, source: payload.source ?? process.env.AIR_QUALITY_API_URL });
+    if (Date.now() - lastAirFetchAt < AIR_REFRESH_INTERVAL_MS) return json(response, 200, createAirQualityLayerResult(lastAirResult));
+    const url = process.env.AIR_QUALITY_API_URL || AIR_OPEN_DATA_BCN_URL;
+    const sourceResponse = await fetchWithLimitedRetries(url);
+    const result = normalizeAirQualityFeed(airFeedFrom(await sourceResponse.text(), url));
     lastAirResult = result;
+    if (result.status !== DATA_STATUS.UNAVAILABLE) lastAirFetchAt = Date.now();
     historicalStore.record("air", result);
     await notifyAlerts(ALERT_CONDITIONS.AIR_BAD, result);
     response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });

@@ -96,10 +96,10 @@ test("el resumen de barrio solo incluye estaciones dentro de su geometría", () 
   assert.deepEqual(result.observations.map(({ stationId }) => stationId), ["inside"]);
 });
 
-test("calidad del aire conserva el índice y la categoría oficiales y marca una lectura de más de una hora", () => {
+test("calidad del aire conserva el índice y la categoría oficiales y marca una lectura de más de tres horas", () => {
   const result = createAirQualityLayerResult({
     source: "fuente oficial",
-    publishedAt: "2026-01-02T08:59:00Z",
+    publishedAt: "2026-01-02T06:59:00Z",
     observations: [{ stationId: "A1", category: "mala", index: 120, values: { NO2: { value: 80, unit: "µg/m³" } } }]
   }, Date.parse("2026-01-02T10:00:00Z"));
 

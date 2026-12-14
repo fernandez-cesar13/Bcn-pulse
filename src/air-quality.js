@@ -1,6 +1,6 @@
 export const ICQA_TABLE_VERSION = "icqa-generalitat-2022-consulted-2026-11-30";
 
-export const AIR_CALCULATED_PROVENANCE = "BCN Pulse calculó la categoría ICQA a partir de concentraciones oficiales. No es una categoría publicada por la Generalitat. Los datos pueden ser provisionales y cambiar si la Generalitat valida la concentración.";
+export const AIR_CALCULATED_PROVENANCE = "BCN Pulse calculó la categoría ICQA a partir de concentraciones oficiales. No es una categoría publicada por la Generalitat. Los datos pueden ser provisionales y cambiar si la fuente revisa la concentración.";
 
 export const AIR_HOURLY_AVERAGE_LIMITATION = "PM10, PM2,5 y O₃ horarios no clasifican: la fuente no define la ventana de la media.";
 
@@ -172,10 +172,11 @@ function classifyConcentration(pollutantId, value) {
   return null;
 }
 
-export function isCanonicalAirSource(source) {
+export function isOfficialAirSource(source) {
   if (source === undefined || source === null || source === "") return false;
   const value = String(source);
-  return value.includes("gencat.cat")
+  return value.includes("qualitat-aire-detall-bcn")
+    || value.includes("gencat.cat")
     || value.includes("transparenciacatalunya.cat")
     || value.includes("tasf-thgu");
 }
@@ -249,6 +250,7 @@ function readingFromFields(row, { value, unit, basis, observedAt, hourKey: slot,
     unit: unit ?? null,
     basis,
     observedAt: observedAt ?? null,
+    publishedAt: row.publishedAt ?? null,
     hourKey: slot ?? observedAt ?? "",
     present,
     hourlyAverageRow,
@@ -430,7 +432,7 @@ function classifySlot(slotReadings) {
 
 function classifyStation(readings, source) {
   const identity = readings.find((reading) => reading.latitude !== null && reading.longitude !== null) ?? readings[0];
-  const canonical = isCanonicalAirSource(source) && !isManualDataset(source);
+  const canonical = isOfficialAirSource(source) && !isManualDataset(source);
   const published = canonical ? readings.map((reading) => reading.publishedCategory).find(Boolean) ?? null : null;
   const ignoredForeignCategory = source && !canonical
     ? readings.map((reading) => reading.publishedCategory).find(Boolean) ?? null
@@ -445,7 +447,7 @@ function classifyStation(readings, source) {
   const measuresEight = automatic.some((reading) => reading.pollutantId);
   const measuresOther = automatic.some((reading) => reading.identified && !reading.pollutantId);
   const limitations = [];
-  if (calculated.excludedHourlyAverage || automatic.some((reading) => reading.hourlyAverageRow && reading.pollutantId && requiredBasis(reading.pollutantId) !== "1h")) {
+  if (calculated.excludedHourlyAverage || automatic.some((reading) => normalizeBasis(reading.basis) === "1h" && reading.pollutantId && requiredBasis(reading.pollutantId) !== "1h")) {
     limitations.push(AIR_HOURLY_AVERAGE_LIMITATION);
   }
   if (manual && !automatic.some((reading) => reading.pollutantId)) limitations.push("Estación manual: el ICQA no se calcula con captadores manuales.");
@@ -482,6 +484,7 @@ function classifyStation(readings, source) {
 
   const official = categoryById(String(category ?? "").trim().toLowerCase());
   const observedAt = slotReadings.find((reading) => reading.observedAt)?.observedAt ?? null;
+  const publishedAt = slotReadings.find((reading) => reading.publishedAt)?.publishedAt ?? null;
   return {
     stationId: identity.stationId,
     name: identity.name,
@@ -493,6 +496,7 @@ function classifyStation(readings, source) {
     values: valuesAt(slotReadings.length ? slotReadings : automatic),
     determinants,
     observedAt,
+    ...(publishedAt ? { publishedAt } : {}),
     tableVersion,
     provenance,
     limitations,

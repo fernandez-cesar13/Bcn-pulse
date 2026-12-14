@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createServer, connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,11 +20,11 @@ async function freePort() {
   return port;
 }
 
-async function startServer(t) {
+async function startServer(t, env = {}) {
   const port = await freePort();
   const directory = mkdtempSync(join(tmpdir(), "bcn-pulse-"));
   const child = spawn(process.execPath, [serverFile], {
-    env: { ...process.env, PORT: String(port), SQLITE_PATH: join(directory, "test.sqlite") },
+    env: { ...process.env, PORT: String(port), SQLITE_PATH: join(directory, "test.sqlite"), ...env },
     stdio: ["ignore", "pipe", "ignore"]
   });
   t.after(async () => {
@@ -67,4 +68,54 @@ test("una dirección mal formada se rechaza sin tumbar el servidor", async (t) =
   const port = await startServer(t);
   assert.equal(await rawStatus(port, "//"), 400);
   assert.equal(await rawStatus(port, "/"), 200);
+});
+
+// Fuente de aire local: responde lo que devuelva `reply` y cuenta las descargas.
+async function startAirSource(t, reply) {
+  const source = { downloads: 0 };
+  const server = createHttpServer((request, response) => {
+    source.downloads += 1;
+    const { status = 200, body } = reply(source.downloads);
+    response.writeHead(status).end(body);
+  }).listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  source.url = `http://127.0.0.1:${server.address().port}/`;
+  return source;
+}
+
+const recordedAir = readFileSync(new URL("./fixtures/qualitat-aire-detall-2026-12-14.csv", import.meta.url), "utf8");
+const getAir = async (port) => (await fetch(`http://127.0.0.1:${port}/api/air`)).json();
+
+test("la capa de aire entiende el CSV de Open Data BCN y no lo descarga en cada visita", async (t) => {
+  const source = await startAirSource(t, () => ({ body: recordedAir }));
+  const port = await startServer(t, { AIR_QUALITY_API_URL: source.url });
+
+  const first = await getAir(port);
+  const second = await getAir(port);
+
+  assert.equal(first.observations.length, 9);
+  assert.equal(first.publishedAt, "2026-12-14T04:00:00.000Z");
+  assert.equal(first.source, source.url);
+  assert.deepEqual(second, first);
+  assert.equal(source.downloads, 1);
+});
+
+test("la capa de aire sigue aceptando una fuente JSON propia", async (t) => {
+  const rows = [{ stationId: "A1", name: "Propia", lat: 41.39, lon: 2.15, contaminant: "NO2", unit: "ug/m3", value: 10, observedAt: "2026-12-14T04:00:00Z" }];
+  const source = await startAirSource(t, () => ({ body: JSON.stringify(rows) }));
+  const port = await startServer(t, { AIR_QUALITY_API_URL: source.url });
+
+  const layer = await getAir(port);
+
+  assert.deepEqual(layer.observations.map(({ name }) => name), ["Propia"]);
+  assert.equal(layer.source, source.url);
+});
+
+test("una respuesta ilegible de la fuente de aire deja la capa no disponible y se reintenta en la siguiente visita", async (t) => {
+  const source = await startAirSource(t, (download) => ({ body: download === 1 ? "<html>Mantenimiento</html>" : recordedAir }));
+  const port = await startServer(t, { AIR_QUALITY_API_URL: source.url });
+
+  assert.equal((await getAir(port)).status, "unavailable");
+  assert.equal((await getAir(port)).observations.length, 9);
 });

@@ -13,8 +13,10 @@ export const DATA_STATUS = Object.freeze({
 export const BICING_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 export const BICING_STALE_AFTER_MS = 10 * 60 * 1000;
 export const BICING_CANONICAL_SOURCE = "https://barcelona.publicbikesystem.net/customer/gbfs/v2/en/";
-export const AIR_STALE_AFTER_MS = 60 * 60 * 1000;
-export const AIR_CANONICAL_SOURCE = "https://mediambient.gencat.cat/ca/05_ambits_dactuacio/atmosfera/qualitat_de_laire/";
+export const AIR_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
+// Open Data BCN publica cada hora con algo más de una hora de retraso (ADR 0006).
+export const AIR_STALE_AFTER_MS = 3 * 60 * 60 * 1000;
+export const AIR_CANONICAL_SOURCE = "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/qualitat-aire-detall-bcn";
 export const TRAFFIC_STALE_AFTER_MS = 15 * 60 * 1000;
 export const TRAFFIC_CANONICAL_SOURCE = "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/itineraris";
 export const TRAFFIC_STATES = Object.freeze(["fluido", "denso", "congestionado", "cortado"]);
@@ -80,7 +82,9 @@ export function createHistoricalStore({ persistence = null } = {}) {
         const normalized = normalizeHistoricalObservation(layer, observation);
         return { observation: normalized, origin: "published", source, publishedAt: normalized.publishedAt ?? publishedAt };
       });
-      const captured = result.observations.map((observation) => ({
+      // Una estación de aire sin lectura no es una Observación: guardarla taparía su hueco.
+      const observed = layer === "air" ? result.observations.filter((observation) => !hasNoAirReading(observation)) : result.observations;
+      const captured = observed.map((observation) => ({
         observation: normalizeHistoricalObservation(layer, observation),
         origin: "captured",
         source,
@@ -289,6 +293,20 @@ function publishedInstant(value) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+const hasNoAirReading = (observation) => observation.category === "sense-dades" && !observation.observedAt;
+
+// En una Capa actualizada, una estación con la lectura caducada va sin datos: ni se muestra
+// como actual ni puede activar una Alerta.
+function withoutExpiredReading(observation, now) {
+  const observed = publishedInstant(observation.observedAt);
+  if (observed === null || now - observed <= AIR_STALE_AFTER_MS) return observation;
+  const { publishedAt, ...station } = observation;
+  return {
+    ...station, category: "sense-dades", productLabel: null, index: null, values: {}, determinants: [],
+    observedAt: null, tableVersion: null, provenance: null, alertsAirBad: false, classificationSource: "none"
+  };
+}
+
 export function createAirQualityLayerResult(payload, now = Date.now()) {
   if (!payload || !Array.isArray(payload.observations) || payload.observations.length === 0) {
     return {
@@ -307,11 +325,16 @@ export function createAirQualityLayerResult(payload, now = Date.now()) {
   const latest = published ?? (observed.length ? Math.max(...observed) : null);
   const age = latest === null ? Number.POSITIVE_INFINITY : now - latest;
 
+  const status = age > AIR_STALE_AFTER_MS ? DATA_STATUS.STALE : DATA_STATUS.AVAILABLE;
+
   return {
     ...payload,
+    observations: status === DATA_STATUS.AVAILABLE
+      ? payload.observations.map((observation) => withoutExpiredReading(observation, now))
+      : payload.observations,
     source: payload.source ?? AIR_CANONICAL_SOURCE,
     publishedAt,
-    status: age > AIR_STALE_AFTER_MS ? DATA_STATUS.STALE : DATA_STATUS.AVAILABLE
+    status
   };
 }
 

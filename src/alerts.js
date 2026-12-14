@@ -168,8 +168,11 @@ export function createAlertService({
     if (alert.status !== "active") return false;
     const currentDay = madridDay(now());
     let detected = null;
+    let detectedAt = publishedAt;
     if (alert.condition === ALERT_CONDITIONS.AIR_BAD) {
-      const active = observations.some(isBadAir);
+      const badReading = observations.find(isBadAir);
+      const active = Boolean(badReading);
+      detectedAt = badReading?.publishedAt ?? publishedAt;
       if (active && (!alert.airActive || alert.lastSentDay !== currentDay)) detected = "Calidad del aire mala";
       alert.airActive = active;
     } else {
@@ -191,7 +194,7 @@ export function createAlertService({
     const text = [
       `Barrio: ${barrio.name}`,
       `Hecho detectado: ${detected}`,
-      `Hora publicada: ${publishedAt ?? "no publicada"}`,
+      `Hora publicada: ${detectedAt ?? "no publicada"}`,
       `BCN Pulse: ${appUrl}`,
       `Fuente canónica: ${source ?? "no publicada"}`,
       `Baja de esta Alerta: ${unsubscribeUrl(unsubscribeToken)}`,
