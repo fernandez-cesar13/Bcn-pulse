@@ -1339,6 +1339,9 @@ details.fold .form { margin-top: 4px; }
   font-size: 20px;
 }
 
+/* El relleno no mueve el texto y lleva los enlaces sueltos al objetivo táctil de 24 px. */
+.methodology a:not(.button) { padding-block: 3px; }
+
 main.alerts-panel {
   display: grid;
   gap: 12px;

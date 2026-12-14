@@ -1,8 +1,10 @@
+import { translate } from "./i18n.js";
+
 export const ICQA_TABLE_VERSION = "icqa-generalitat-2022-consulted-2026-11-30";
 
-export const AIR_CALCULATED_PROVENANCE = "BCN Pulse calculó la categoría ICQA a partir de concentraciones oficiales. No es una categoría publicada por la Generalitat. Los datos pueden ser provisionales y cambiar si la fuente revisa la concentración.";
+export const AIR_CALCULATED_PROVENANCE = translate("es", "data.airCalculated");
 
-export const AIR_HOURLY_AVERAGE_LIMITATION = "PM10, PM2,5 y O₃ horarios no clasifican: la fuente no define la ventana de la media.";
+export const AIR_HOURLY_AVERAGE_LIMITATION = translate("es", "data.airHourlyAverage");
 
 const CATEGORIES = Object.freeze([
   { id: "bona", rank: 1, productLabel: "buena", alertsAirBad: false, es: "Buena", ca: "Bona", icon: "1" },
@@ -205,7 +207,7 @@ function publishedIndex(record) {
 
 function stationIdentity(record) {
   const stationId = firstValue(record, ["stationId", "station_id", "codi_eoi", "codi", "id"]);
-  const name = firstValue(record, ["name", "stationName", "nom_estacio", "nom", "estacio"]) ?? "Estación sin nombre";
+  const name = firstValue(record, ["name", "stationName", "nom_estacio", "nom", "estacio"]) ?? translate("es", "data.stationUnnamed");
   const latitude = Number(firstValue(record, ["latitude", "lat", "latitud", "y"]));
   const longitude = Number(firstValue(record, ["longitude", "lon", "lng", "longitud", "x"]));
   return {
@@ -450,8 +452,8 @@ function classifyStation(readings, source) {
   if (calculated.excludedHourlyAverage || automatic.some((reading) => normalizeBasis(reading.basis) === "1h" && reading.pollutantId && requiredBasis(reading.pollutantId) !== "1h")) {
     limitations.push(AIR_HOURLY_AVERAGE_LIMITATION);
   }
-  if (manual && !automatic.some((reading) => reading.pollutantId)) limitations.push("Estación manual: el ICQA no se calcula con captadores manuales.");
-  if (forecast && !automatic.some((reading) => reading.pollutantId)) limitations.push("El pronóstico no es una observación medida.");
+  if (manual && !automatic.some((reading) => reading.pollutantId)) limitations.push(translate("es", "data.airManualStation"));
+  if (forecast && !automatic.some((reading) => reading.pollutantId)) limitations.push(translate("es", "data.airForecast"));
 
   let category = null;
   let classificationSource = "none";
@@ -530,7 +532,7 @@ export function observationsFromAirFeed(feed) {
       provenance: null,
       alertsAirBad: false,
       classificationSource: "none",
-      limitations: ["El ICQA no se calcula con captadores manuales."]
+      limitations: [translate("es", "data.airManualSamplers")]
     };
   });
 }

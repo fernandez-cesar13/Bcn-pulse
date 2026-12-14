@@ -1,6 +1,6 @@
 import { barrios } from "./fixtures/barrios.js";
 import { describeAirCategory, observationsFromAirFeed } from "./air-quality.js";
-import { translate } from "./i18n.js";
+import { describeLimitations, translate, translateDataText } from "./i18n.js";
 
 export { ICQA_TABLE_VERSION, AIR_CALCULATED_PROVENANCE, AIR_CATEGORY_IDS, describeAirCategory, officialAirCategory, airReadingActivatesBadAlert } from "./air-quality.js";
 
@@ -503,7 +503,7 @@ export function normalizeTrafficFeed(feed, now = Date.now()) {
     const tramoId = firstValue(row, ["tramoId", "tramo_id", "segmentId", "segment_id", "id"]);
     return [{
       tramoId: String(tramoId ?? ""),
-      name: firstValue(row, ["name", "tramoName", "segmentName", "nom"]) ?? "Tramo sin nombre",
+      name: firstValue(row, ["name", "tramoName", "segmentName", "nom"]) ?? translate("es", "data.tramoUnnamed"),
       state,
       geometry: row.geometry ?? (row.coordinates ? { type: "LineString", coordinates: row.coordinates } : null),
       observedAt: firstValue(row, ["observedAt", "observed_at", "timestamp", "data"]) ?? null,
@@ -571,9 +571,9 @@ function workLimitations(observation) {
     observation.limitations, observation.limitacion, observation.limitation, observation.limitaciones
   ].flatMap(listedLimitations);
   const absences = [
-    observation.publishedAt ? null : "hora publicada no disponible",
-    observation.startDate ? null : "fecha de inicio no publicada",
-    observation.endDate ? null : "fecha de fin no publicada"
+    observation.publishedAt ? null : translate("es", "data.workPublishedMissing"),
+    observation.startDate ? null : translate("es", "data.workStartMissing"),
+    observation.endDate ? null : translate("es", "data.workEndMissing")
   ].filter(Boolean);
   return [...new Set([...published, ...absences])];
 }
@@ -1061,11 +1061,11 @@ export function buildChartImage({ barrio, layer, history, element = null, elemen
     t("chart.period", { from: from ?? t("chart.periodStart"), to: to ?? t("chart.periodEnd") }),
     t("chart.unitsLine", { units: chartUnits(layer, filtered, t) }),
     t("chart.provenance", { source: filtered.provenance?.source ?? t("chart.sourceMissing"), published: filtered.provenance?.publishedAt ?? t("chart.publishedMissing") }),
-    ...(filtered.provenance?.limitations?.length ? [t("card.limitations", { list: filtered.provenance.limitations.join("; ") })] : []),
+    ...(filtered.provenance?.limitations?.length ? [describeLimitations(filtered.provenance.limitations, language)] : []),
     ...(filtered.gaps?.length ? [t("history.gaps", { count: filtered.gaps.length })] : []),
     ...filtered.series.flatMap((series) => series.points.flatMap((point) => {
       if (layer !== "air" || Number.isFinite(chartNumber(point.value))) return [];
-      return [t("chart.airPoint", { label: series.label, value: point.value === null || point.value === undefined ? t("chart.noCategory") : describeAirCategory(point.value, language).text, published: point.publishedAt ?? t("chart.noPublishedTime") })];
+      return [t("chart.airPoint", { label: translateDataText(series.label, language), value: point.value === null || point.value === undefined ? t("chart.noCategory") : describeAirCategory(point.value, language).text, published: point.publishedAt ?? t("chart.noPublishedTime") })];
     })),
     ...(filtered.series.some((series) => series.points.some((point) => !point.publishedAt)) ? [t("chart.undatedPoints")] : []),
     ...(layer === "bicing" ? [t("chart.bicingLegend")] : []),
@@ -1077,7 +1077,7 @@ export function buildChartImage({ barrio, layer, history, element = null, elemen
         const counts = t("history.bicingValue", { mechanical: number(value.mechanicalBikes), electric: number(value.electricBikes), docks: number(value.docksAvailable) });
         return `${series.label}: ${counts} · ${point.publishedAt ?? t("chart.noPublishedTime")}`;
       })
-      : [series.label]),
+      : [translateDataText(series.label, language)]),
     ...(!filtered.hasHistory ? [element ? t("chart.elementEmpty") : t("history.layerEmpty")] : [])
   ];
   const text = lines.map((line, index) => `<text x="24" y="${32 + index * 20}">${escapeXml(line)}</text>`).join("");

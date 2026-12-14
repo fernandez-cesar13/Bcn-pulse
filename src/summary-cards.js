@@ -2,7 +2,7 @@
 // Cada elemento de la lista lleva su observación, para abrir su ficha.
 // Solo da forma a lo que ya calcula el resumen: no inventa agregados nuevos.
 import { DATA_STATUS, TRAFFIC_STATES, describeAirCategory } from "./domain.js";
-import { translate } from "./i18n.js";
+import { describeLimitations, translate, translateDataText } from "./i18n.js";
 
 const STATUS_ICONS = { updated: "✓", stale: "⚠", unavailable: "✕", loading: "…" };
 
@@ -36,7 +36,7 @@ function airItem(station, t, language) {
   const presentation = describeAirCategory(station.category, language);
   const parts = [presentation.text];
   if (station.isReference) parts.push(t("card.air.referenceTag", { distance: formatDistance(station.distanceKm, language) }));
-  return { name: station.name, meta: parts.join(" · "), observation: station };
+  return { name: translateDataText(station.name, language), meta: parts.join(" · "), observation: station };
 }
 
 const LAYER_CONTENT = {
@@ -56,12 +56,12 @@ const LAYER_CONTENT = {
       }))
     };
   },
-  traffic(data, t) {
+  traffic(data, t, language) {
     const counts = TRAFFIC_STATES.filter((state) => data.byState[state]).map((state) => `${data.byState[state]} ${t(`traffic.${state}`)}`);
     return {
       main: t("card.traffic.main", { count: data.total }),
       aggregate: t("card.traffic.aggregate", { counts: counts.join(" · ") }),
-      items: data.observations.map((tramo) => ({ name: tramo.name, meta: t(`traffic.${tramo.state}`), observation: tramo }))
+      items: data.observations.map((tramo) => ({ name: translateDataText(tramo.name, language), meta: t(`traffic.${tramo.state}`), observation: tramo }))
     };
   },
   air(data, t, language) {
@@ -70,7 +70,7 @@ const LAYER_CONTENT = {
     if (reference) {
       return {
         main: t("card.air.noStation"),
-        note: t("card.air.reference", { name: reference.name, distance: formatDistance(reference.distanceKm, language) }),
+        note: t("card.air.reference", { name: translateDataText(reference.name, language), distance: formatDistance(reference.distanceKm, language) }),
         items: [airItem(reference, t, language)]
       };
     }
@@ -109,7 +109,7 @@ function provenance(data, t, language) {
     published: formatPublishedAt(data.publishedAt, language) ?? t("card.publishedMissing")
   });
   const limitations = [...new Set((data.observations ?? []).flatMap((observation) => observation.limitations ?? []))];
-  return limitations.length ? `${text} · ${t("card.limitations", { list: limitations.join("; ") })}` : text;
+  return limitations.length ? `${text} · ${describeLimitations(limitations, language)}` : text;
 }
 
 export function describeSummaryCard(summary, layer, { active = false, loading = false, language = "es" } = {}) {

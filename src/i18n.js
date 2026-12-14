@@ -239,7 +239,17 @@ export const translations = Object.freeze({
     "chart.noPublishedTime": "sin hora publicada",
     "chart.undatedPoints": "Hay observaciones sin hora publicada; no se dibujan en el eje temporal.",
     "chart.bicingLegend": "Leyenda: Bicicletas mecánicas · Bicicletas eléctricas · Anclajes disponibles",
-    "chart.elementEmpty": "Este elemento no tiene observaciones en el periodo seleccionado."
+    "chart.elementEmpty": "Este elemento no tiene observaciones en el periodo seleccionado.",
+    "data.airCalculated": "BCN Pulse calculó la categoría ICQA a partir de concentraciones oficiales. No es una categoría publicada por la Generalitat. Los datos pueden ser provisionales y cambiar si la fuente revisa la concentración.",
+    "data.airHourlyAverage": "PM10, PM2,5 y O₃ horarios no clasifican: la fuente no define la ventana de la media.",
+    "data.airManualStation": "Estación manual: el ICQA no se calcula con captadores manuales.",
+    "data.airManualSamplers": "El ICQA no se calcula con captadores manuales.",
+    "data.airForecast": "El pronóstico no es una observación medida.",
+    "data.stationUnnamed": "Estación sin nombre",
+    "data.tramoUnnamed": "Tramo sin nombre",
+    "data.workPublishedMissing": "hora publicada no disponible",
+    "data.workStartMissing": "fecha de inicio no publicada",
+    "data.workEndMissing": "fecha de fin no publicada"
   }),
   ca: Object.freeze({
     "app.title": "BCN Pulse · Barcelona per barris",
@@ -478,7 +488,17 @@ export const translations = Object.freeze({
     "chart.noPublishedTime": "sense hora publicada",
     "chart.undatedPoints": "Hi ha observacions sense hora publicada; no es dibuixen a l'eix temporal.",
     "chart.bicingLegend": "Llegenda: Bicicletes mecàniques · Bicicletes elèctriques · Ancoratges disponibles",
-    "chart.elementEmpty": "Aquest element no té observacions en el període seleccionat."
+    "chart.elementEmpty": "Aquest element no té observacions en el període seleccionat.",
+    "data.airCalculated": "BCN Pulse ha calculat la categoria ICQA a partir de concentracions oficials. No és una categoria publicada per la Generalitat. Les dades poden ser provisionals i canviar si la font revisa la concentració.",
+    "data.airHourlyAverage": "PM10, PM2,5 i O₃ horaris no classifiquen: la font no defineix la finestra de la mitjana.",
+    "data.airManualStation": "Estació manual: l'ICQA no es calcula amb captadors manuals.",
+    "data.airManualSamplers": "L'ICQA no es calcula amb captadors manuals.",
+    "data.airForecast": "El pronòstic no és una observació mesurada.",
+    "data.stationUnnamed": "Estació sense nom",
+    "data.tramoUnnamed": "Tram sense nom",
+    "data.workPublishedMissing": "hora publicada no disponible",
+    "data.workStartMissing": "data d'inici no publicada",
+    "data.workEndMissing": "data de fi no publicada"
   })
 });
 
@@ -504,6 +524,20 @@ export function createLanguageStore(storage = globalThis.localStorage, key = LAN
 export function translate(language, key, values = {}) {
   const text = translations[chooseLanguage(language)]?.[key] ?? translations.es[key] ?? key;
   return text.replace(/\{(\w+)\}/g, (hole, name) => (name in values ? String(values[name]) : hole));
+}
+
+// Los textos que BCN Pulse añade a los datos (claves data.*) se guardan en castellano: así llegan
+// del servidor, del histórico y al CSV. Aquí se pasan al idioma elegido; lo que publica la fuente no cambia.
+// Ojo: el texto en castellano es la clave. Si se reescribe, lo ya guardado con el anterior deja de traducirse.
+const DATA_TEXT_KEYS = new Map(Object.entries(translations.es).filter(([key]) => key.startsWith("data.")).map(([key, text]) => [text, key]));
+
+export function translateDataText(text, language) {
+  const key = DATA_TEXT_KEYS.get(text);
+  return key ? translate(language, key) : text;
+}
+
+export function describeLimitations(limitations, language) {
+  return translate(language, "card.limitations", { list: limitations.map((text) => translateDataText(text, language)).join("; ") });
 }
 
 // Traduce lo que marca el HTML: el texto de cada [data-i18n] y los atributos de data-i18n-attr="atributo:clave,…".

@@ -2,7 +2,7 @@
 // El histórico de un elemento es su serie dentro del de su barrio (buildNeighborhoodHistory),
 // que ya agrupa las observaciones por identidad: aquí solo se filtra, sin pedir nada nuevo al servidor.
 import { TRAFFIC_STATES, describeAirCategory, findBarrioAt, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio, historyIdentity } from "./domain.js";
-import { translate } from "./i18n.js";
+import { describeLimitations, translate, translateDataText } from "./i18n.js";
 import { describeFreshness, formatDistance, formatPublishedAt } from "./summary-cards.js";
 import { barrios } from "./fixtures/barrios.js";
 
@@ -34,6 +34,20 @@ export function filterElementHistory(history, { identity, label = null }) {
       limitations: [...new Set(series.flatMap((item) => item.points.flatMap((point) => point.limitations ?? [])))]
     }
   };
+}
+
+// El valor de un punto del histórico (historicalValue en domain.js) tal como se lee en la interfaz.
+export function describeHistoryValue(layer, value, language = "es") {
+  const t = (key, values) => translate(language, key, values);
+  if (layer === "bicing") return t("history.bicingValue", { mechanical: value.mechanicalBikes ?? "—", electric: value.electricBikes ?? "—", docks: value.docksAvailable ?? "—" });
+  if (layer === "traffic") {
+    const state = TRAFFIC_STATES.find((known) => known === value);
+    return state ? t(`traffic.${state}`) : value ?? t("card.notPublished");
+  }
+  if (layer === "works") return value ?? t("history.workChange");
+  if (isMissing(value)) return t("chart.noCategory");
+  // El aire guarda el índice publicado, si lo hay, o la categoría ICQA.
+  return Number.isFinite(Number(value)) ? String(value) : describeAirCategory(value, language).text;
 }
 
 const ROWS = {
@@ -88,12 +102,12 @@ export function describeElementDetail({ layer, observation, result, barrio = nul
   return {
     layer,
     identity: historyIdentity(layer, observation),
-    title: observation.name ?? observation.location ?? historyIdentity(layer, observation) ?? t("detail.unnamed"),
+    title: translateDataText(observation.name, language) ?? observation.location ?? historyIdentity(layer, observation) ?? t("detail.unnamed"),
     layerName: t(`chip.${layer}`),
     status: describeFreshness(result?.status, { language }),
     rows,
     note: elementNote(layer, observation, t, language),
     barrio: barrio ? t("detail.barrio", { name: barrio.name }) : t("detail.barrioUnknown"),
-    provenance: limitations.length ? `${provenance} · ${t("card.limitations", { list: limitations.join("; ") })}` : provenance
+    provenance: limitations.length ? `${provenance} · ${describeLimitations(limitations, language)}` : provenance
   };
 }

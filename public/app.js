@@ -3,13 +3,13 @@ import { createMapProjection, fitBounds, geometryBounds, interpolateView, ringsF
 import { clusterCellSize, clusterMarkers, worstAirCategory } from "../src/marker-clusters.js";
 import { deviceLocationBounds, requestApproximateLocation } from "../src/location.js";
 import { createSelectionStore, historyIdentity, AIR_CATEGORY_IDS, DATA_STATUS, TRAFFIC_STATES, describeAirCategory, BICING_REFRESH_INTERVAL_MS, createNeighborhoodSummary, buildNeighborhoodHistory, buildLayerCsv, buildChartImage, renderHistoryChart, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, filterTrafficObservationsByBarrio, filterWorksObservationsByBarrio, findBarrioAt } from "../src/domain.js";
-import { createLanguageStore, setTranslatedText, translate, translateDocument } from "../src/i18n.js";
+import { createLanguageStore, describeLimitations, setTranslatedText, translate, translateDataText, translateDocument } from "../src/i18n.js";
 import { DATA_LAYERS, applyStoredLayerSelection, createLayerSelectionStore } from "../src/layer-selection.js";
 import { SHEET_STATES, dragSheetHeight, lowerSheet, raiseSheet, settleSheet } from "../src/bottom-sheet.js";
 import { describeSearchResults, moveActiveResult, searchBarrios } from "../src/barrio-search.js";
 import { PANEL_TABS, moveTab } from "../src/panel-tabs.js";
 import { describeSummaryCard, formatDistance, formatPublishedAt } from "../src/summary-cards.js";
-import { barrioOfElement, describeElementDetail, filterElementHistory } from "../src/element-detail.js";
+import { barrioOfElement, describeElementDetail, describeHistoryValue, filterElementHistory } from "../src/element-detail.js";
 import { formatUrlState, resolveStartState } from "../src/url-state.js";
 
 const store = createSelectionStore();
@@ -84,7 +84,7 @@ function filteredExportResult(layer, barrio) {
 }
 
 function elementLabel(item) {
-  return item.name ?? item.location ?? item.tramoId ?? item.stationId ?? item.officialId ?? t("detail.unnamed");
+  return translateDataText(item.name, language) ?? item.location ?? item.tramoId ?? item.stationId ?? item.officialId ?? t("detail.unnamed");
 }
 
 function updateExportElements() {
@@ -464,11 +464,12 @@ document.addEventListener("keydown", (event) => {
 // "Ver histórico de este elemento": la pestaña Histórico del barrio del elemento, solo con su serie.
 document.querySelector("#element-history").addEventListener("click", () => {
   if (!openElement?.barrioId) return;
-  const { layer, identity, title, barrioId } = openElement;
+  const { layer, identity, observation, title, barrioId } = openElement;
   closeElementDetail({ restoreFocus: false });
   if (store.read() !== barrioId) chooseBarrio(barrioId);
   selectTab("history");
-  elementHistory = { layer, identity, label: title, barrioId };
+  // El nombre tal como llega: se traduce al pintarlo, por si cambia el idioma.
+  elementHistory = { layer, identity, label: observation.name ?? title, barrioId };
   renderHistoryView();
   document.querySelector("#history-back").focus();
 });
@@ -501,20 +502,15 @@ function highlightOpenElement() {
 
 let historyNames = { bicing: t("layer.bicing"), air: t("layer.air"), traffic: t("layer.traffic"), works: t("layer.works") };
 
-function historyValueLabel(layer, value) {
-  if (layer === "bicing") return t("history.bicingValue", { mechanical: value.mechanicalBikes ?? "—", electric: value.electricBikes ?? "—", docks: value.docksAvailable ?? "—" });
-  return value ?? t("history.workChange");
-}
-
 // La hora publicada en el idioma elegido; si no se puede leer, tal como la publica la fuente.
 const publishedTime = (value, missingKey = "card.publishedMissing") => formatPublishedAt(value, language) ?? publishedOr(value, missingKey);
-const limitationsSuffix = (limitations) => (limitations?.length ? ` · ${t("card.limitations", { list: limitations.join("; ") })}` : "");
+const limitationsSuffix = (limitations) => (limitations?.length ? ` · ${describeLimitations(limitations, language)}` : "");
 
 function historyPointLabel(layer, point) {
   const origin = point.origin === "captured"
     ? t("history.capturedAt", { time: publishedTime(point.capturedAt, "history.capturedMissing") })
     : t("history.publishedOrigin");
-  return t("history.point", { published: publishedTime(point.publishedAt), value: historyValueLabel(layer, point.value), origin }) + limitationsSuffix(point.limitations);
+  return t("history.point", { published: publishedTime(point.publishedAt), value: describeHistoryValue(layer, point.value, language), origin }) + limitationsSuffix(point.limitations);
 }
 
 function historyChart(history) {
@@ -537,7 +533,7 @@ function renderHistory(histories) {
     return;
   }
   const barrio = barrios.find((item) => item.id === element.barrioId);
-  document.querySelector("#history-element-title").textContent = t("history.elementTitle", { name: element.label });
+  document.querySelector("#history-element-title").textContent = t("history.elementTitle", { name: translateDataText(element.label, language) });
   document.querySelector("#history-back").textContent = t("history.backToBarrio", { name: barrio?.name ?? "" });
   const history = histories[element.layer];
   // Mientras llega el histórico del barrio del elemento, no se muestra el de otro barrio.
@@ -579,7 +575,7 @@ function historyCard(layer, data, { single = false } = {}) {
     item.className = "history-series";
     const values = series.points.map((point) => historyPointLabel(layer, point)).join(" · ");
     item.innerHTML = `<strong></strong><small></small>`;
-    item.querySelector("strong").textContent = series.label;
+    item.querySelector("strong").textContent = translateDataText(series.label, language);
     item.querySelector("small").textContent = values;
     card.append(item);
   });
@@ -610,7 +606,7 @@ function worksEvents(series) {
     const time = document.createElement("time");
     if (point.publishedAt) time.dateTime = point.publishedAt;
     time.textContent = publishedTime(point.publishedAt);
-    const parts = [point.value ?? t("history.workChange")];
+    const parts = [describeHistoryValue("works", point.value, language)];
     if (point.origin === "captured") parts.push(t("history.captured"));
     entry.append(time, ` · ${parts.join(" · ")}${limitationsSuffix(point.limitations)}`);
     return entry;
@@ -763,7 +759,7 @@ function singleMarkerButton(layer, group, result, barrio) {
     // Si el barrio no tiene estación, la más cercana es su zona de referencia (como en el panel).
     const reference = barrio && filterAirObservationsByBarrio(result, barrio).observations.find((station) => station.isReference);
     const isReference = reference && historyIdentity("air", reference) === historyIdentity("air", observation);
-    const label = `${observation.name}: ${presentation.text}${isReference ? ` · ${t("card.air.referenceTag", { distance: formatDistance(reference.distanceKm, language) })}` : ""}`;
+    const label = `${translateDataText(observation.name, language)}: ${presentation.text}${isReference ? ` · ${t("card.air.referenceTag", { distance: formatDistance(reference.distanceKm, language) })}` : ""}`;
     const button = markerButton(layer, `marker-air air-${presentation.id ?? "unknown"}`, group, label, barrio);
     button.append(markerSpan("marker-text", presentation.icon));
     return button;
@@ -867,7 +863,7 @@ function renderTrafficLines() {
     }).join("L")}`).join("");
     if (!path) continue;
     const outside = inside && !inside.has(tramo);
-    const label = `${tramo.name}: ${t(`traffic.${tramo.state}`)}${outside ? ` (${t("marker.outside")})` : ""}`;
+    const label = `${translateDataText(tramo.name, language)}: ${t(`traffic.${tramo.state}`)}${outside ? ` (${t("marker.outside")})` : ""}`;
     const group = document.createElementNS(SVG_NS, "g");
     group.setAttribute("class", `traffic-tramo-line traffic-${tramo.state}${outside ? " is-outside" : ""}${isOpenElement("traffic", tramo) ? " is-open" : ""}`);
     group.setAttribute("tabindex", "0");
