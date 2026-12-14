@@ -19,13 +19,11 @@ This is a portfolio project: the client and the [briefing](bcn-pulse-briefing-cl
 - **Bicing (bike sharing):** mechanical bikes, electric bikes and free docks per station, from the official GBFS feed. Works with no configuration.
 - **Air quality:** measuring stations, from Open Data BCN, with their category from the Catalan Government's ICQA table. No configuration needed either.
 - **Traffic:** state of the main road sections, from Open Data BCN: flowing, dense, congested or closed. Works with no configuration.
-- **Roadworks:** location, dates and impact, stating which fields the source does not publish.
+- **Roadworks:** works not yet finished, from Open Data BCN, with location, dates and official page, stating which fields the source does not publish. Works with no configuration.
 - **Summary and history** for each of the 73 neighbourhoods, with gaps left visible.
 - **Email alerts** for bad air or new roadworks, with address verification, at most one message a day and one-click unsubscribe.
 - **Export** of the data as CSV and of the chart as an image.
 - **Catalan and Spanish** interface, including exported charts.
-
-The roadworks layer currently needs you to provide the URL of its source. Without it, it shows as unavailable.
 
 ## Running it locally
 
@@ -60,7 +58,7 @@ official source → layer normaliser → HTTP server → SVG map in the browser
                         SQLite (history, alerts, known roadworks)
 ```
 
-- **One adapter per layer.** Each source is translated into a common format that keeps its provenance and published time. The interface knows nothing about external formats. Bicing, air and traffic have their sources built in; the one for roadworks is pending.
+- **One adapter per layer.** Each source is translated into a common format that keeps its provenance and published time. The interface knows nothing about external formats. All four layers have their source built in.
 - **Domain** (`src/domain.js`): normalises the data and decides when it is out of date. Air classification lives in `src/air-quality.js`.
 - **Server** (`server.js`): plain Node HTTP, no framework. If a source fails, it serves the last valid data marked as out of date.
 - **Database** (`src/storage.js`): SQLite through `node:sqlite`, stored in `data/`, outside git.
@@ -93,7 +91,7 @@ I specify, orchestrate and review; agents write the code. I started with OpenCod
 
 ## Known limitations
 
-- Roadworks have no default source yet. The one in the table also needs its own adapter: setting the URL is not enough.
+- The roadworks source does not say whether works take up the road or the pavement. On 14 December 2026, two of the 275 works had no published geometry or neighbourhood and are not shown.
 - Road sections with no traffic data are not drawn. On 14 December 2026 that was 191 of 532, and another 5 had no published geometry.
 - Air data arrives a little over an hour late, as its source publishes it.
 - The server queries the sources when someone visits the site. With no visits, no history is stored and no alerts are sent.

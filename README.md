@@ -19,13 +19,11 @@ Es un proyecto de portfolio: el cliente y el [briefing](bcn-pulse-briefing-clien
 - **Bicing:** bicis mecánicas, bicis eléctricas y anclajes libres por estación, desde el GBFS oficial. Funciona sin configurar nada.
 - **Calidad del aire:** estaciones de medición, desde Open Data BCN, con su categoría según la tabla ICQA de la Generalitat. Tampoco hay que configurar nada.
 - **Tráfico:** estado de los tramos principales, desde Open Data BCN: fluido, denso, congestionado o cortado. Funciona sin configurar nada.
-- **Obras:** ubicación, fechas y afectación, indicando qué campos no publica la fuente.
+- **Obras:** las no finalizadas, desde Open Data BCN, con su ubicación, fechas y ficha oficial, indicando qué campos no publica la fuente. Funciona sin configurar nada.
 - **Resumen e histórico** de cada uno de los 73 barrios, con los huecos a la vista.
 - **Alertas por correo** de aire malo u obra nueva, con verificación, un aviso diario como máximo y baja con un clic.
 - **Exportación** de los datos en CSV y del gráfico como imagen.
 - **Catalán y castellano**, también en los gráficos exportados.
-
-La capa de obras necesita hoy que indiques la URL de su fuente. Sin ella aparece como no disponible.
 
 ## Arranque en local
 
@@ -60,7 +58,7 @@ fuente oficial → normalizador de la capa → servidor HTTP → mapa SVG en el 
                               SQLite (histórico, alertas, obras vistas)
 ```
 
-- **Un adaptador por capa.** Cada fuente se traduce a un formato común con su procedencia y su hora publicada. La interfaz no conoce los formatos externos. Bicing, aire y tráfico ya tienen su fuente integrada; la de obras está pendiente.
+- **Un adaptador por capa.** Cada fuente se traduce a un formato común con su procedencia y su hora publicada. La interfaz no conoce los formatos externos. Las cuatro capas tienen su fuente integrada.
 - **Dominio** (`src/domain.js`): normaliza los datos y decide cuándo están desactualizados. La clasificación del aire está en `src/air-quality.js`.
 - **Servidor** (`server.js`): HTTP de Node, sin framework. Si una fuente falla, sirve el último dato válido y lo marca como desactualizado.
 - **Base de datos** (`src/storage.js`): SQLite con `node:sqlite`, en `data/`, fuera de git.
@@ -93,7 +91,7 @@ Yo especifico, orquesto y reviso; los agentes escriben el código. Empecé con O
 
 ## Limitaciones conocidas
 
-- Obras no tiene aún una fuente por defecto. La de la tabla necesita además un adaptador propio: poner su URL no basta.
+- La fuente de obras no dice si ocupan calzada o acera. El 14-12-2026, dos de las 275 obras no tenían geometría ni barrio publicados y no se muestran.
 - Los tramos de tráfico sin dato no se dibujan. El 14-12-2026 eran 191 de 532, y otros 5 no tenían geometría publicada.
 - Los datos del aire llegan con algo más de una hora de retraso, el de su fuente.
 - El servidor consulta las fuentes cuando alguien visita la web. Sin visitas no se guarda histórico ni se envían alertas.

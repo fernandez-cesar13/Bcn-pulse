@@ -9,7 +9,7 @@ BCN Pulse consulta datos oficiales de Barcelona y los muestra por **Barrio** sin
 | Bicing | [GBFS Bicing](https://barcelona.publicbikesystem.net/customer/gbfs/v2/en/) | estaciones publicadas por Bicing | 5 minutos |
 | Calidad del aire | [Open Data Barcelona](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/qualitat-aire-detall-bcn) | estaciones oficiales; estación cercana como zona de referencia | cada hora, con algo más de una hora de retraso |
 | Tráfico | [Open Data Barcelona](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/trams) | Tramos publicados con estado y geometría | 5 minutos |
-| Obras | [Open Data Barcelona](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres) | obras publicadas | según publicación |
+| Obras | [Open Data Barcelona](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres) | obras no finalizadas, según la fuente | una vez al día |
 
 Cada observación conserva la fuente y la hora publicada. Si la fuente no publica hora, se muestra “hora no disponible”; nunca se sustituye por la hora de recepción.
 
@@ -39,6 +39,23 @@ La hora publicada del tráfico es la que trae el propio fichero, interpretada co
 
 - El mismo texto que Open Data BCN, una línea por Tramo: `idTram#AAAAMMDDHHMMSS#estatActual#estatPrevist`. Los identificadores deben ser los de Open Data BCN. Si una sola línea no encaja, se descarta el fichero entero.
 - Un JSON con una lista de filas, o un objeto con las filas en `observations` o `data`. Cada fila lleva `id`, `name`, `state` (`fluido`, `denso`, `congestionado` o `cortado`) y el trazado, en `geometry` (GeoJSON `LineString` o `MultiLineString`) o en `coordinates` (lista de pares longitud y latitud). La hora va en `publishedAt`, en ISO 8601, en el objeto y en cada fila; sin ella en el objeto ni en `observedAt` de las filas, la Capa se marca como desactualizada.
+
+Las obras salen de `obres_espai_public.json`, en Open Data BCN, con el esquema vigente desde 2025. Se muestran todas las que la fuente no da por finalizadas, es decir, las que están en ejecución y las paradas, aunque haya pasado su fecha de fin. El 14-12-2026 eran 320 filas de 2.030, que corresponden a 275 obras.
+
+- **Código repetido.** La fuente repite una obra en varias filas, una por cada Barrio o Distrito al que afecta; el 14-12-2026 sobraban 185 filas por esto. Las filas con el mismo `codi` son una sola obra, que conserva todos los Barrios publicados.
+- **Posición.** Es un punto de dentro de la geometría publicada (`geometria_wgs84`). Si la obra tiene varias partes, está en la mayor. No se usa el centro, porque puede caer donde no hay obra.
+- **Barrio.** Una obra aparece en los Barrios que publica la fuente y en el que contiene su posición, que a veces no coinciden. «Zona Franca» y «Parc de Montjuïc» no son Barrios oficiales: en esas obras solo cuenta la posición.
+- **Sin geometría.** No recibe posición y solo aparece en el Barrio que publique la fuente. Si tampoco hay Barrio, no se muestra y el servidor registra su código; el 14-12-2026 eran dos, 11-2026G0001 y 11-2026G0002.
+- **Afectación.** La fuente no dice si la obra ocupa calzada o acera, y se muestra como no publicada.
+- **Hora publicada.** El fichero no la incluye. Se usa la que da la fuente al servirlo, en la cabecera `Last-Modified`. Un dato pasa a desactualizado a las 24 horas.
+- **Obra nueva.** La primera carga de cada fuente es el punto de partida: esas obras ya existían y no activan ninguna Alerta. Después, es nueva la que llega con un código no visto antes.
+
+El servidor no vuelve a pedir las obras hasta que su hora publicada cumple 24 horas. A partir de ahí pregunta como mucho una vez cada quince minutos, y solo descarga el fichero (8 MB) si ha cambiado.
+
+`WORKS_API_URL` permite usar otra fuente de obras. Debe devolver uno de estos formatos:
+
+- El mismo JSON que Open Data BCN: una lista de filas con `codi`, `estat`, `nom_barri` y `geometria_wgs84`, entre otros campos. Si a una fila le falta alguno de esos cuatro, se descarta el fichero entero. La hora publicada sale de la cabecera `Last-Modified`.
+- Un JSON con una lista de obras, o un objeto con las obras en `observations` o `data`. Cada una lleva `id` y, si se conocen, `location`, `title`, `description`, `startDate`, `endDate`, `impacts` (`calzada` o `acera`), `url`, `lat`, `lon` y `barrioIds` (identificadores de `src/fixtures/barrios.js`). Una obra sin posición ni `barrioIds` no aparece en ningún Barrio. La hora va en `publishedAt`, en ISO 8601, en el objeto; sin ella en el objeto ni en las obras, la Capa se marca como desactualizada.
 
 La categoría de una estación de medición se calcula con la tabla ICQA de la Generalitat consultada el 30-11-2026 (`icqa-generalitat-2022-consulted-2026-11-30`), solo para contaminantes cuya base temporal está definida. No es una categoría publicada por la Generalitat. PM10, PM2,5 y O₃ no se clasifican a partir de horas sueltas. Si falta el valor, la unidad no coincide o el número cae en un hueco de la tabla, no se inventa categoría ni índice. El índice numérico solo se muestra cuando la fuente lo publica.
 

@@ -53,7 +53,7 @@ Regla que determina cuándo una **Alerta** se activa, como calidad del aire mala
 _Evitar_: umbral (solo es una clase de condición)
 
 **Obra nueva**:
-Obra que aparece por primera vez con un identificador oficial que BCN Pulse no había visto antes.
+Obra que aparece por primera vez con un identificador oficial que BCN Pulse no había visto antes. Las de la primera carga de cada fuente ya existían y no lo son.
 _Evitar_: obra actualizada, obra reabierta (si conserva su identificador)
 
 ## Transparencia y exportación
