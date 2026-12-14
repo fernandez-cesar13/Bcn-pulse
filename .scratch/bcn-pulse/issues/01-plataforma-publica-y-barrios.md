@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] La aplicación puede consultarse sin registro y muestra un mapa centrado en Barcelona.
 - [ ] La primera visita no activa ninguna Capa de datos y las visitas posteriores recuerdan la selección local del usuario.
@@ -13,3 +13,7 @@
 - [ ] La ubicación del dispositivo solo se solicita tras una acción explícita y no se almacena.
 - [ ] El seam público de ingesta/consulta funciona con fixtures y tiene pruebas de comportamiento.
 - [ ] La aplicación distingue estados de datos disponibles, no disponibles y desactualizados sin inventar observaciones.
+
+## Comments
+
+Verificado el 2026-12-14. Evidencia: 6bce844 y d9eacd7; tests «expone exactamente los 73 barrios con geometría oficial versionada», «la primera visita no activa ninguna Capa» y «la solicitud de ubicación solo ocurre al pedirla…».

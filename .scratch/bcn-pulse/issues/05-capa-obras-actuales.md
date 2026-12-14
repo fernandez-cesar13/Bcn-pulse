@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 — Plataforma pública y navegación por Barrio
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] La Capa se puede activar y desactivar independientemente.
 - [ ] Cada obra muestra ubicación y descripción cuando estén publicadas.
@@ -16,3 +16,7 @@
 - [ ] Cada obra muestra su Fuente canónica y la hora publicada por la fuente cuando exista.
 - [ ] Los datos de más de 24 horas se mantienen visibles con advertencia de dato desactualizado.
 - [ ] Un fallo sin observación previa muestra datos no disponibles.
+
+## Comments
+
+Verificado el 2026-12-14. Evidencia: b0cdaf2; tests «normaliza obras sin adivinar campos ausentes…» y «una obra nueva depende del ID oficial…». El adaptador de la fuente oficial queda para un ticket propio.

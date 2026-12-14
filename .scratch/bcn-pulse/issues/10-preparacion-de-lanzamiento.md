@@ -22,3 +22,7 @@
 - [ ] Se ejecutan al menos tres comparaciones manuales en momentos distintos contra fuentes oficiales.
 - [ ] Se verifica la entrega de una Alerta y la baja con un clic.
 - [ ] Se documenta una estimación de infraestructura inferior a 30 €/mes.
+
+## Comments
+
+Revisado el 2026-12-14: no se cierra. Idiomas, metodología, reintentos y estimación de costes están hechos (b00a3c3, d48c3ca; `tests/launch.test.js` y `tests/i18n.test.js`). Navegadores, rendimiento en 4G, comparaciones con las fuentes, entrega real de una Alerta y titularidad de cuentas son comprobaciones manuales del ticket 19.

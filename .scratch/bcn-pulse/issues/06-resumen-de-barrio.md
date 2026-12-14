@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 — Capa Bicing actual; 03 — Capa de calidad del aire; 04 — Capa de tráfico actual; 05 — Capa de obras actuales
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Al seleccionar cualquiera de los 73 Barrios se muestra su Resumen de barrio.
 - [ ] El resumen identifica claramente el Barrio seleccionado.
@@ -16,3 +16,7 @@
 - [ ] Cada Capa muestra su hora publicada por la fuente cuando exista.
 - [ ] Se distingue entre “no hay elementos activos” y “datos no disponibles”.
 - [ ] El resumen funciona de forma legible y usable en móvil.
+
+## Comments
+
+Verificado el 2026-12-14. Evidencia: 28c88cc y 19efa87; tests «el resumen agrega Bicing y distribuye los tramos de tráfico del barrio» y «el resumen diferencia datos no disponibles de una capa disponible sin elementos».

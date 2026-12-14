@@ -4,7 +4,7 @@
 
 **Blocked by:** 02 — Capa Bicing actual; 03 — Capa de calidad del aire; 04 — Capa de tráfico actual; 05 — Capa de obras actuales
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [ ] Se puede consultar el histórico publicado disponible para cada Capa.
 - [ ] Las fuentes sin histórico publicado empiezan a conservar observaciones desde el lanzamiento.
@@ -16,3 +16,7 @@
 - [ ] Los gráficos muestran Procedencia, unidades y hora publicada cuando exista.
 - [ ] Un Barrio sin histórico disponible lo indica explícitamente.
 - [ ] Los gráficos son legibles y usables en móvil y escritorio.
+
+## Comments
+
+Verificado el 2026-12-14. Evidencia: f0f4b9f; tests «el histórico combina publicado y capturado…» y «el histórico por Barrio identifica estaciones, tramos y obras y conserva huecos».

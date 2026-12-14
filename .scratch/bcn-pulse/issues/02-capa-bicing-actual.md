@@ -4,7 +4,7 @@
 
 **Blocked by:** 01 — Plataforma pública y navegación por Barrio
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] La Capa se puede activar y desactivar independientemente.
 - [x] Cada estación muestra bicicletas mecánicas disponibles, bicicletas eléctricas disponibles y anclajes libres.
@@ -13,3 +13,7 @@
 - [x] Los datos de más de 10 minutos se mantienen visibles con advertencia de dato desactualizado.
 - [x] Un fallo sin observación previa muestra datos no disponibles y no crea valores de sustitución.
 - [x] La Capa funciona en móvil y escritorio con marcadores agrupados cuando se solapan.
+
+## Comments
+
+Verificado el 2026-12-14. Evidencia: 7d6e590 y d882383; tests «normaliza el estado GBFS oficial…» y «la capa Bicing conserva las tres disponibilidades y marca datos de más de diez minutos».

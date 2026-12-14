@@ -19,3 +19,7 @@
 
 - Hoy, por ejemplo, `public/app.js` escribe "Selecciona un Barrio antes de crear la Alerta.", "Todos" o "No hemos podido procesar la solicitud." sin pasar por `i18n`.
 - Si las páginas secundarias tienen su propio mecanismo de idioma, respétalo.
+
+## Comments
+
+Revisado el 2026-12-14: el código está hecho (d48c3ca y ca1099d; `tests/i18n.test.js` y `tests/app-shell.test.js`). No se cierra porque no consta la comprobación manual en catalán y en castellano.
