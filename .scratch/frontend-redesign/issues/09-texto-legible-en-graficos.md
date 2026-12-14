@@ -4,17 +4,17 @@
 
 **Blocked by:** nada
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 **Spec:** historia 40; decisión "Accesibilidad" ("Texto base de 16 px; mínimo absoluto de 12 px").
 
-- [ ] Los nombres de los estados en el gráfico de tráfico del histórico miden al menos 12 px en pantalla, con el panel de escritorio (400 px) y a 390 px de ancho.
-- [ ] Los textos de la vista previa de Exportar miden al menos 12 px en pantalla en los mismos anchos, en las cuatro Capas. Si no caben, la vista previa se desplaza dentro de su caja y la página no gana desplazamiento horizontal.
-- [ ] Ningún texto se corta ni se solapa en catalán ni en castellano ("Congestionado" / "Congestionat" es el estado más largo).
-- [ ] La imagen descargada conserva la información que tiene hoy: Barrio, Capa, elemento, periodo, unidades, Procedencia, limitaciones y huecos.
-- [ ] Los gráficos siguen sin interpolar y con los huecos visibles (ADR 0001).
-- [ ] Tests con `node:test` para lo que se pueda comprobar sin navegador; el tamaño en pantalla se mide en el navegador y se anota el resultado.
-- [ ] `npm test` y `npm run typecheck` en verde.
+- [x] Los nombres de los estados en el gráfico de tráfico del histórico miden al menos 12 px en pantalla, con el panel de escritorio (400 px) y a 390 px de ancho.
+- [x] Los textos de la vista previa de Exportar miden al menos 12 px en pantalla en los mismos anchos, en las cuatro Capas. Si no caben, la vista previa se desplaza dentro de su caja y la página no gana desplazamiento horizontal.
+- [x] Ningún texto se corta ni se solapa en catalán ni en castellano ("Congestionado" / "Congestionat" es el estado más largo).
+- [x] La imagen descargada conserva la información que tiene hoy: Barrio, Capa, elemento, periodo, unidades, Procedencia, limitaciones y huecos.
+- [x] Los gráficos siguen sin interpolar y con los huecos visibles (ADR 0001).
+- [x] Tests con `node:test` para lo que se pueda comprobar sin navegador; el tamaño en pantalla se mide en el navegador y se anota el resultado.
+- [x] `npm test` y `npm run typecheck` en verde.
 
 ## Notes
 
@@ -38,3 +38,10 @@ Medido el 2026-12-14 en Chrome headless (Windows, barras de desplazamiento visib
 - Las líneas largas de la imagen se parten. Como en Node no se puede medir el texto, el ancho se estima con las medidas de Arial, redondeadas al alza.
 - De paso: el gráfico de dentro de la imagen no declaraba su tamaño y se estiraba al ancho de la imagen. Ahora se dibuja a tamaño natural.
 - Sin probar: Firefox, Safari y un móvil real.
+
+## Resolución
+
+Implementado en 5d1e75e. Verificación independiente: PASA sobre 4084165, en la primera ronda.
+
+- El gráfico de tráfico tiene dos medidas: un lienzo estrecho para el panel y otro para la imagen exportada (`PANEL_TRAFFIC_LAYOUT` e `IMAGE_TRAFFIC_LAYOUT` en `src/domain.js`).
+- En el panel los puntos son más pequeños para que los huecos se vean. Un hueco de dos horas se distingue en tres días de datos; con una semana o más puede no verse en el dibujo, pero el aviso de huecos sigue debajo.
