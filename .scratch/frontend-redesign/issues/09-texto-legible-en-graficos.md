@@ -23,3 +23,18 @@
 - Causa: el SVG se escala al ancho del panel y el texto se encoge con él. `renderCategoricalChart` usa `font-size="9"` en un `viewBox` de 520; `buildChartImage` usa 14 en uno de 900, y los rótulos de obras (`renderWorksTimeline`) usan 11. Todo está en `src/domain.js`; los estilos `.history-chart` y `.export-preview svg`, en `public/styles.css`.
 - El test "ningún texto baja de 12 px" de `tests/app-shell.test.js` solo mira `styles.css`, así que no ve los `font-size` del SVG.
 - `renderHistoryChart` se usa en el histórico y también dentro de la imagen exportada: un cambio de tamaño afecta a los dos.
+
+## Comments
+
+Medido el 2026-12-14 en Chrome headless (Windows, barras de desplazamiento visibles), con la app servida en local y un histórico sintético de dos elementos por Capa, uno de ellos con un nombre de 180 caracteres. En catalán y en castellano dan lo mismo:
+
+| Ancho de pantalla | Estados del tráfico en Histórico | Vista previa: Bicing y aire | Vista previa: tráfico y obras |
+| --- | --- | --- | --- |
+| 1440 px (panel de 400 px) | 16 px | 14 px | 12 px |
+| 390 px | 15,5 px | 14 px | 12 px |
+| 320 px | 12 px | 14 px | 12 px |
+
+- En cada caso: ningún texto fuera de la imagen ni solapado con otro, y ni la página ni el panel ganan desplazamiento horizontal. La vista previa (900 px) se desplaza dentro de su caja.
+- Las líneas largas de la imagen se parten. Como en Node no se puede medir el texto, el ancho se estima con las medidas de Arial, redondeadas al alza.
+- De paso: el gráfico de dentro de la imagen no declaraba su tamaño y se estiraba al ancho de la imagen. Ahora se dibuja a tamaño natural.
+- Sin probar: Firefox, Safari y un móvil real.
