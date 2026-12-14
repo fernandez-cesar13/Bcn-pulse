@@ -257,3 +257,35 @@ test("la baja de la última Alerta invalida los enlaces de reactivación pendien
   assert.deepEqual(service.confirmReactivation(staleToken), { reactivated: false, reason: "invalid-token" });
   assert.equal(service.activeAlerts()[0].status, "paused");
 });
+
+test("si el enlace de verificación caduca sin usarse, se puede pedir otro", async () => {
+  const sent = [];
+  let now = new Date("2026-01-02T10:00:00Z");
+  const service = createAlertService({ now: () => now, verificationTtlMs: 60_000, sendEmail: (message) => sent.push(message) });
+  const request = { email: "ana@example.com", barrioId: barrio.id, condition: ALERT_CONDITIONS.AIR_BAD };
+
+  await service.requestAlert(request);
+  now = new Date("2026-01-02T10:01:01Z");
+  await service.requestAlert(request);
+
+  assert.equal(sent.length, 2);
+  assert.deepEqual(service.verifyEmail(sent[1].verificationToken), { verified: true, alertCount: 1 });
+});
+
+test("si el correo de verificación no se puede enviar, la siguiente solicitud lo vuelve a intentar", async () => {
+  const sent = [];
+  let transportDown = true;
+  const service = createAlertService({
+    sendEmail: async (message) => {
+      if (transportDown) throw new Error("SMTP caído");
+      sent.push(message);
+    }
+  });
+  const request = { email: "ana@example.com", barrioId: barrio.id, condition: ALERT_CONDITIONS.AIR_BAD };
+
+  await assert.rejects(service.requestAlert(request));
+  transportDown = false;
+  await service.requestAlert(request);
+
+  assert.equal(sent.length, 1);
+});

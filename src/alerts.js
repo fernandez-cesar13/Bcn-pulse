@@ -106,23 +106,31 @@ export function createAlertService({
     const alreadyExists = [...alerts.values()].some((alert) =>
       alert.subscriberKey === key && alert.barrioId === input.barrioId && alert.condition === input.condition
     );
+    const currentTime = new Date(now()).getTime();
     const pending = [...verificationTokens.values()].some((entry) =>
       entry.subscriberKey === key && entry.barrioId === input.barrioId && entry.condition === input.condition
+      && currentTime < entry.expiresAt
     );
     if (!alreadyExists && !pending) {
       const token = randomUUID();
       verificationTokens.set(token, {
         subscriberKey: key, barrioId: input.barrioId, condition: input.condition,
-        expiresAt: new Date(now()).getTime() + verificationTtlMs
+        expiresAt: currentTime + verificationTtlMs
       });
       save();
-      await sendEmail({
-        kind: "verification",
-        to: email,
-        verificationToken: token,
-        unsubscribeToken: null,
-        text: `Enlace para verificar tu Alerta: ${verificationUrl(token)}. Este enlace caduca.`
-      });
+      try {
+        await sendEmail({
+          kind: "verification",
+          to: email,
+          verificationToken: token,
+          unsubscribeToken: null,
+          text: `Enlace para verificar tu Alerta: ${verificationUrl(token)}. Este enlace caduca.`
+        });
+      } catch (error) {
+        verificationTokens.delete(token);
+        save();
+        throw error;
+      }
     }
     return { accepted: true };
   }
