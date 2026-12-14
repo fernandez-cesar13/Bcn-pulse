@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import { mkdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { dirname, extname, join, normalize } from "node:path";
+import { dirname, extname, join, normalize, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AIR_CANONICAL_SOURCE, BICING_CANONICAL_SOURCE, TRAFFIC_CANONICAL_SOURCE, WORKS_CANONICAL_SOURCE, DATA_STATUS, createAirQualityLayerResult, createBicingLayerResult, createTrafficLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, normalizeTrafficFeed, createWorksTracker, createWorksLayerResult, createHistoricalStore, queryHistorical, filterAirObservationsByBarrio, filterWorksObservationsByBarrio } from "./src/domain.js";
 import { ingestObservedWorks } from "./src/observed-works.js";
@@ -13,6 +13,9 @@ import { createSmtpTransport } from "./src/email.js";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css" };
+// Lo único del proyecto que se sirve: la raíz también contiene .env, .git y la base de datos.
+const publicDirectories = ["public", "src"].map((name) => join(root, name) + sep);
+const publicFiles = new Set([join(root, "docs", "metodologia.md")]);
 const bicingFeeds = {
   information: `${BICING_CANONICAL_SOURCE}station_information`,
   status: `${BICING_CANONICAL_SOURCE}station_status`
@@ -258,6 +261,7 @@ async function historyResponse(request, response) {
 }
 
 createServer(async (request, response) => {
+  if (!URL.canParse(request.url, "http://localhost")) return response.writeHead(400).end("Bad request");
   const pathname = new URL(request.url, "http://localhost").pathname;
   if (pathname === "/api/alerts/request" && request.method === "POST") return alertRequest(request, response);
   if (pathname === "/api/alerts/verify" && request.method === "GET") return alertAction(request, response, "verify");
@@ -274,7 +278,9 @@ createServer(async (request, response) => {
   if (pathname === "/api/history") return historyResponse(request, response);
   const requested = pathname === "/" ? "/public/index.html" : pathname;
   const file = normalize(join(root, requested));
-  if (!file.startsWith(root)) return response.writeHead(403).end();
+  if (!publicFiles.has(file) && !publicDirectories.some((directory) => file.startsWith(directory))) {
+    return response.writeHead(404).end("Not found");
+  }
   let content;
   try {
     content = await readFile(file);
