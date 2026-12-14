@@ -390,11 +390,18 @@ function renderElementView() {
   const note = document.querySelector("#element-note");
   note.hidden = !detail.note;
   note.textContent = detail.note ?? "";
-  document.querySelector("#element-rows").replaceChildren(...detail.rows.flatMap(({ label, value }) => {
+  document.querySelector("#element-rows").replaceChildren(...detail.rows.flatMap(({ label, value, href }) => {
     const term = document.createElement("dt");
     term.textContent = label;
     const definition = document.createElement("dd");
-    definition.textContent = value;
+    if (href) {
+      const link = document.createElement("a");
+      link.href = href;
+      link.target = "_blank";
+      link.rel = "noreferrer";
+      link.textContent = value;
+      definition.append(link);
+    } else definition.textContent = value;
     return [term, definition];
   }));
   document.querySelector("#element-barrio").textContent = detail.barrio;
@@ -704,7 +711,7 @@ function locatedItems(result) {
 }
 
 const selectedMapBarrio = () => barrios.find((barrio) => barrio.id === selectedBarrioId) ?? null;
-const inBarrio = (observation, barrio) => findBarrioAt({ longitude: coordinate(observation.longitude), latitude: coordinate(observation.latitude) }, [barrio]) !== null;
+const inBarrio = (layer, observation, barrio) => barrioOfElement(layer, observation, { areas: [barrio] }) !== null;
 
 function markerSpan(className, text = "") {
   const span = document.createElement("span");
@@ -715,7 +722,7 @@ function markerSpan(className, text = "") {
 }
 
 function markerButton(layer, className, group, label, barrio) {
-  const outside = barrio && !group.items.some(({ observation }) => inBarrio(observation, barrio));
+  const outside = barrio && !group.items.some(({ observation }) => inBarrio(layer, observation, barrio));
   const button = document.createElement("button");
   button.type = "button";
   button.className = `map-marker ${className}${outside ? " is-outside" : ""}`;

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { barrios } from "../src/fixtures/barrios.js";
-import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createAirQualityLayerResult, createBicingLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, filterAirObservationsByBarrio, filterBicingObservationsByBarrio, createTrafficLayerResult, normalizeTrafficFeed, filterTrafficObservationsByBarrio, TRAFFIC_STATES, normalizeWorksFeed, createWorksTracker, WORKS_IMPACTS, WORKS_STALE_AFTER_MS, createNeighborhoodSummary, createHistoricalStore, queryHistorical, buildNeighborhoodHistory, buildLayerCsv } from "../src/domain.js";
+import { createPublicDataSeam, createSelectionStore, DATA_STATUS, describeDataStatus, createAirQualityLayerResult, createBicingLayerResult, normalizeAirQualityFeed, normalizeBicingFeeds, filterAirObservationsByBarrio, filterWorksObservationsByBarrio, filterBicingObservationsByBarrio, createTrafficLayerResult, normalizeTrafficFeed, filterTrafficObservationsByBarrio, TRAFFIC_STATES, normalizeWorksFeed, createWorksTracker, WORKS_IMPACTS, WORKS_STALE_AFTER_MS, createNeighborhoodSummary, createHistoricalStore, queryHistorical, buildNeighborhoodHistory, buildLayerCsv } from "../src/domain.js";
 
 test("expone exactamente los 73 barrios con geometría oficial versionada", () => {
   assert.equal(barrios.length, 73);
@@ -199,7 +199,10 @@ test("normaliza obras sin adivinar campos ausentes y conserva procedencia", () =
   assert.deepEqual(result.observations[0], {
     officialId: "obra-1",
     location: "Carrer de Mallorca, 100",
+    title: null,
     description: "Reparación de pavimento",
+    url: null,
+    barrioIds: [],
     startDate: "2026-01-03",
     endDate: null,
     impacts: ["calzada"],
@@ -207,7 +210,7 @@ test("normaliza obras sin adivinar campos ausentes y conserva procedencia", () =
     longitude: null,
     observedAt: null,
     publishedAt: null,
-    isNew: true,
+    isNew: false,
     limitations: ["hora publicada no disponible", "fecha de fin no publicada"]
   });
   assert.equal(result.source, "fuente oficial de obras");
@@ -216,6 +219,7 @@ test("normaliza obras sin adivinar campos ausentes y conserva procedencia", () =
 
 test("una obra nueva depende del ID oficial, no de su presencia consecutiva", () => {
   const tracker = createWorksTracker();
+  normalizeWorksFeed({ publishedAt: "2026-01-02T09:00:00Z", data: [{ id: "obra-0" }] }, Date.parse("2026-01-02T09:00:00Z"), tracker);
   const first = normalizeWorksFeed({ publishedAt: "2026-01-02T10:00:00Z", data: [{ id: "obra-1" }] }, Date.parse("2026-01-02T10:00:00Z"), tracker);
   const absent = normalizeWorksFeed({ publishedAt: "2026-01-02T11:00:00Z", data: [] }, Date.parse("2026-01-02T11:00:00Z"), tracker);
   const again = normalizeWorksFeed({ publishedAt: "2026-01-02T12:00:00Z", data: [{ id: "obra-1" }] }, Date.parse("2026-01-02T12:00:00Z"), tracker);
@@ -223,6 +227,49 @@ test("una obra nueva depende del ID oficial, no de su presencia consecutiva", ()
   assert.equal(first.observations[0].isNew, true);
   assert.equal(absent.observations.length, 0);
   assert.equal(again.observations[0].isNew, false);
+});
+
+test("en la primera carga de una fuente ninguna obra es nueva; después sí, y otra fuente empieza de cero", () => {
+  const tracker = createWorksTracker();
+  const news = (source, ...ids) => normalizeWorksFeed({ source, data: ids.map((id) => ({ id })) }, 0, tracker)
+    .observations.filter(({ isNew }) => isNew).map(({ officialId }) => officialId);
+
+  assert.deepEqual(news("https://a.example", "a-1", "a-2"), []);
+  assert.deepEqual(news("https://a.example", "a-1", "a-2", "a-3"), ["a-3"]);
+  assert.deepEqual(news("https://b.example", "b-1"), []);
+  assert.deepEqual(news("https://a.example", "a-4"), ["a-4"]);
+});
+
+test("una obra es de los Barrios que publica la fuente y del que contiene su posición; sin ninguno de los dos, de ninguno", () => {
+  const [raval, gotic, barceloneta] = barrios;
+  const worksIn = (barrio, row) => filterWorksObservationsByBarrio(normalizeWorksFeed({ data: [{ id: "obra-1", ...row }] }), barrio).observations.length;
+  const inRaval = { lon: 2.1695, lat: 41.3800 };
+
+  assert.equal(worksIn(raval, inRaval), 1);
+  assert.equal(worksIn(gotic, inRaval), 0);
+  assert.equal(worksIn(gotic, { ...inRaval, barrioIds: [gotic.id] }), 1);
+  assert.equal(worksIn(raval, { ...inRaval, barrioIds: [gotic.id] }), 1);
+  assert.equal(worksIn(barceloneta, { ...inRaval, barrioIds: [gotic.id] }), 0);
+  assert.equal(worksIn(gotic, { barrioIds: [gotic.id] }), 1);
+  assert.equal(barrios.reduce((total, barrio) => total + worksIn(barrio, {}), 0), 0);
+});
+
+test("el enlace oficial de una obra solo se conserva si es una dirección web", () => {
+  const urlOf = (url) => normalizeWorksFeed({ data: [{ id: "obra-1", url }] }).observations[0].url;
+
+  assert.equal(urlOf("http://w20.bcn.cat/fitxa?id=1"), "http://w20.bcn.cat/fitxa?id=1");
+  assert.equal(urlOf("javascript:alert(1)"), null);
+});
+
+test("una respuesta sin lista de obras es un fallo de la fuente, no una lista vacía", () => {
+  assert.equal(normalizeWorksFeed({ error: "manteniment" }).status, DATA_STATUS.UNAVAILABLE);
+});
+
+test("si ninguna fila lleva identificador es un fallo de la fuente y no cuenta como su primera carga", () => {
+  const tracker = createWorksTracker();
+
+  assert.equal(normalizeWorksFeed({ data: [{ foo: 1 }] }, 0, tracker).status, DATA_STATUS.UNAVAILABLE);
+  assert.equal(normalizeWorksFeed({ data: [{ id: "obra-1" }] }, 0, tracker).observations[0].isNew, false);
 });
 
 test("las obras de más de 24 horas siguen visibles como desactualizadas", () => {
@@ -311,7 +358,7 @@ test("el resumen diferencia datos no disponibles de una capa disponible sin elem
     bicing: { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null },
     air: { status: DATA_STATUS.UNAVAILABLE, observations: [], publishedAt: null },
     traffic: { status: DATA_STATUS.AVAILABLE, observations: [], publishedAt: "2026-01-02T10:00:00Z" },
-    works: { status: DATA_STATUS.STALE, observations: [{ officialId: "obra", latitude: null, longitude: null }], publishedAt: "2026-01-01T10:00:00Z" }
+    works: { status: DATA_STATUS.STALE, observations: [{ officialId: "obra", barrioIds: [barrios[0].id], latitude: null, longitude: null }], publishedAt: "2026-01-01T10:00:00Z" }
   });
 
   assert.equal(summary.bicing.state, "unavailable");

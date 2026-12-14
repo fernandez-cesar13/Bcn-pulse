@@ -21,13 +21,18 @@ export async function ingestObservedWorks({
         const barrio = barrios.find((item) => item.id === alert.barrioId);
         if (!barrio) return;
         const selected = filterWorksObservationsByBarrio(result, barrio);
-        await alertService.evaluateAndNotify({
-          alertId: alert.id,
-          observations: selected.observations,
-          barrio,
-          publishedAt: result.publishedAt,
-          source: result.source
-        });
+        try {
+          await alertService.evaluateAndNotify({
+            alertId: alert.id,
+            observations: selected.observations,
+            barrio,
+            publishedAt: result.publishedAt,
+            source: result.source
+          });
+        } catch (error) {
+          // Las obras se muestran aunque el correo no salga.
+          console.error("[BCN Pulse] no se pudo enviar la Alerta de Obra nueva", error.message);
+        }
       }));
   }
   return result;

@@ -677,7 +677,7 @@ details.fold summary {
 
 .element-rows {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
   gap: 0 12px;
   margin: 0;
 }

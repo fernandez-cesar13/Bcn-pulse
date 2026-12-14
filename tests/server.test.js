@@ -77,9 +77,9 @@ async function startSource(t, reply) {
   const source = { downloads: 0 };
   const server = createHttpServer((request, response) => {
     source.downloads += 1;
-    const { status = 200, body, hang = false } = reply(source.downloads);
+    const { status = 200, headers = {}, body, hang = false } = reply(source.downloads, request);
     if (hang) return;
-    response.writeHead(status).end(body);
+    response.writeHead(status, headers).end(body);
   }).listen(0, "127.0.0.1");
   await once(server, "listening");
   t.after(() => {
@@ -187,4 +187,78 @@ test("una fuente de tráfico que no contesta no deja esperando a las visitas", {
 
   assert.deepEqual(layers.map(({ status }) => status), ["unavailable", "unavailable"]);
   assert.equal(source.downloads, 3);
+});
+
+const recordedWorks = readFileSync(new URL("./fixtures/obres-2026-12-14.json", import.meta.url), "utf8");
+const getWorks = async (port) => (await fetch(`http://127.0.0.1:${port}/api/works`)).json();
+// Para el servidor pasa una hora por cada segundo real.
+const FAST_CLOCK = { NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent("const start=Date.now();Date.now=()=>start+performance.now()*3600;")}` };
+const twentyMinutes = () => new Promise((resolve) => setTimeout(resolve, 350));
+
+test("la capa de obras entiende el fichero de Open Data BCN, da su hora publicada y lo descarga una sola vez aunque haya muchas visitas", async (t) => {
+  const log = [];
+  const source = await startSource(t, () => ({ body: recordedWorks, headers: { "Last-Modified": "Mon, 14 Dec 2026 06:31:29 GMT" } }));
+  const port = await startServer(t, { WORKS_API_URL: source.url }, { log });
+
+  const layers = await Promise.all(Array.from({ length: 20 }, () => getWorks(port)));
+  layers.push(await getWorks(port));
+
+  for (const layer of layers) assert.deepEqual(layer, layers[0]);
+  assert.equal(layers[0].observations.length, 6);
+  assert.equal(layers[0].observations.some(({ isNew }) => isNew), false);
+  assert.equal(layers[0].publishedAt, "2026-12-14T06:31:29.000Z");
+  assert.equal(layers[0].source, source.url);
+  assert.equal(source.downloads, 1);
+  assert.match(log.join(""), /Obras sin posición ni Barrio publicado.*11-2026G0002/);
+});
+
+test("las obras del día no se vuelven a pedir, y pasadas 24 horas solo se descargan si el fichero ha cambiado", async (t) => {
+  const start = async (publishedAt) => {
+    const lastModified = new Date(publishedAt).toUTCString();
+    const source = await startSource(t, (download, request) => {
+      source.statuses.push(request.headers["if-modified-since"] === lastModified ? 304 : 200);
+      return source.statuses.at(-1) === 304 ? { status: 304 } : { body: recordedWorks, headers: { "Last-Modified": lastModified } };
+    });
+    source.statuses = [];
+    const port = await startServer(t, { WORKS_API_URL: source.url, ...FAST_CLOCK });
+    const first = await getWorks(port);
+    await twentyMinutes();
+    assert.equal((await getWorks(port)).observations.length, first.observations.length);
+    return source.statuses;
+  };
+
+  assert.deepEqual(await start(Date.now() - 60 * 60 * 1000), [200]);
+  assert.deepEqual(await start(Date.now() - 25 * 60 * 60 * 1000), [200, 304]);
+});
+
+test("sin hora publicada por la fuente, la capa de obras no la sustituye por la de descarga", async (t) => {
+  const source = await startSource(t, () => ({ body: recordedWorks }));
+  const layer = await getWorks(await startServer(t, { WORKS_API_URL: source.url }));
+
+  assert.equal(layer.publishedAt, null);
+  assert.equal(layer.status, "stale");
+});
+
+test("la capa de obras sigue aceptando una fuente JSON propia", async (t) => {
+  const row = { id: "P-1", location: "Carrer Major", lon: 2.1695, lat: 41.38 };
+  for (const body of [[row], { publishedAt: "2026-12-14T06:00:00Z", observations: [row] }]) {
+    const source = await startSource(t, () => ({ body: JSON.stringify(body) }));
+    const layer = await getWorks(await startServer(t, { WORKS_API_URL: source.url }));
+
+    assert.deepEqual(layer.observations.map(({ officialId, location, longitude }) => [officialId, location, longitude]), [["P-1", "Carrer Major", 2.1695]]);
+    assert.equal(layer.source, source.url);
+  }
+});
+
+test("una respuesta de obras ilegible o con otro esquema deja la capa no disponible y queda registrada", async (t) => {
+  const withoutGeometry = JSON.stringify(JSON.parse(recordedWorks).map(({ geometria_wgs84, ...row }) => row));
+  for (const body of ["<html>Manteniment</html>", "{\"error\":\"manteniment\"}", withoutGeometry]) {
+    const log = [];
+    const source = await startSource(t, () => ({ body }));
+    const layer = await getWorks(await startServer(t, { WORKS_API_URL: source.url }, { log }));
+
+    assert.equal(layer.status, "unavailable");
+    assert.equal(layer.source, "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres");
+    assert.match(log.join(""), /no se pudo procesar la respuesta de obras/);
+  }
 });

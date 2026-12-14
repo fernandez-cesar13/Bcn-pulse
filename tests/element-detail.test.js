@@ -118,11 +118,12 @@ test("un Tramo que cruza el barrio elegido es de ese barrio; si no lo toca, del 
   assert.equal(barrioOfElement("traffic", east, { selected: barrio, areas }).id, "b-2");
 });
 
-test("una obra sin coordenadas publicadas es del barrio elegido; sin barrio elegido no se le atribuye ninguno", () => {
+test("una obra sin coordenadas es del Barrio que publica la fuente; si no publica ninguno, no se le atribuye", () => {
   const work = { officialId: "OB-2", location: null, longitude: null, latitude: null };
 
-  assert.equal(barrioOfElement("works", work, { selected: vecino, areas }).id, "b-2");
-  assert.equal(barrioOfElement("works", work, { selected: null, areas }), null);
+  assert.equal(barrioOfElement("works", { ...work, barrioIds: ["b-2"] }, { selected: barrio, areas }).id, "b-2");
+  assert.equal(barrioOfElement("works", { ...work, barrioIds: ["b-1", "b-2"] }, { selected: vecino, areas }).id, "b-2");
+  assert.equal(barrioOfElement("works", work, { selected: vecino, areas }), null);
 });
 
 const row = (detail, label) => detail.rows.find((item) => item.label === label)?.value;
@@ -180,6 +181,19 @@ test("la ficha de un Tramo muestra su estado y la de una obra sus fechas, sin ba
   assert.equal(row(works, "Fin"), "no publicado");
   assert.match(works.barrio, /no identificado/i);
   assert.match(works.provenance, /hora no disponible/);
+});
+
+test("la ficha de una obra muestra su título y su enlace oficial, o que no se publican", () => {
+  const detail = (work) => describeElementDetail({ layer: "works", observation: { officialId: "OB-1", ...work }, result: null, barrio, language: "es" }).rows;
+  const published = detail({ title: "Nova plaça", url: "https://obres.example/1", impacts: [] });
+  const missing = detail({ title: null, url: null, impacts: [] });
+  const find = (rows, label) => rows.find((item) => item.label === label);
+
+  assert.equal(find(published, "Título").value, "Nova plaça");
+  assert.deepEqual(find(published, "Ficha oficial"), { label: "Ficha oficial", value: "Abrir", href: "https://obres.example/1" });
+  assert.deepEqual(find(missing, "Ficha oficial"), { label: "Ficha oficial", value: "no publicado" });
+  assert.equal(find(missing, "Título").value, "no publicado");
+  assert.equal(find(published, "Afectación").value, "no publicado");
 });
 
 test("la ficha existe en catalán", () => {

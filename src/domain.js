@@ -21,6 +21,8 @@ export const TRAFFIC_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 export const TRAFFIC_STALE_AFTER_MS = 15 * 60 * 1000;
 export const TRAFFIC_CANONICAL_SOURCE = "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/trams";
 export const TRAFFIC_STATES = Object.freeze(["fluido", "denso", "congestionado", "cortado"]);
+// La fuente publica una vez al día. Cumplido ese plazo, se pregunta cada cuarto de hora si hay fichero nuevo.
+export const WORKS_REFRESH_INTERVAL_MS = 15 * 60 * 1000;
 export const WORKS_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
 export const WORKS_CANONICAL_SOURCE = "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres";
 export const WORKS_IMPACTS = Object.freeze(["calzada", "acera", "ambas"]);
@@ -576,6 +578,11 @@ function workLimitations(observation) {
   return [...new Set([...published, ...absences])];
 }
 
+// El enlace llega de fuera y acaba en la página: solo se admite una dirección web.
+function webAddress(value) {
+  return /^https?:\/\//i.test(value ?? "") ? value : null;
+}
+
 function normalizeWorkObservation(row) {
   const officialId = firstValue(row, ["officialId", "official_id", "obraId", "obra_id", "id", "codi"]);
   if (officialId === undefined || officialId === null || officialId === "") return null;
@@ -583,7 +590,10 @@ function normalizeWorkObservation(row) {
   const observation = {
     officialId: String(officialId),
     location: firstValue(row, ["location", "address", "direccion", "adreca", "ubicacion", "ubicació"]) ?? null,
+    title: firstValue(row, ["title", "titulo", "titol"]) ?? null,
     description: firstValue(row, ["description", "descripcion", "descripcio", "descripció"]) ?? null,
+    url: webAddress(firstValue(row, ["url"])),
+    barrioIds: Array.isArray(row.barrioIds) ? row.barrioIds : [],
     startDate: firstValue(row, ["startDate", "start_date", "fecha_inicio", "data_inici"]) ?? null,
     endDate: firstValue(row, ["endDate", "end_date", "fecha_fin", "data_fi"]) ?? null,
     impacts: impacts.length ? impacts : [],
@@ -598,21 +608,27 @@ function normalizeWorkObservation(row) {
 /*
  * Observed official identifiers outlive the process. A work that disappears
  * and returns with the same identifier must not be treated as an Obra nueva.
+ * The first load of each source is its starting point: those works already
+ * existed, so none of them is an Obra nueva.
  */
 export function createWorksTracker(seenIds = new Set(), { persistence = null } = {}) {
   const observed = new Set(seenIds ?? []);
-  for (const officialId of persistence?.load()?.officialIds ?? []) observed.add(officialId);
-  const save = () => persistence?.save({ officialIds: [...observed] });
+  const stored = persistence?.load();
+  for (const officialId of stored?.officialIds ?? []) observed.add(officialId);
+  const loadedSources = new Set(stored?.sources ?? []);
+  const save = () => persistence?.save({ officialIds: [...observed], sources: [...loadedSources] });
   return {
-    mark(observations) {
-      let changed = false;
+    mark(observations, source = null) {
+      const firstLoad = !loadedSources.has(source);
+      let changed = firstLoad;
+      loadedSources.add(source);
       const marked = observations.map((observation) => {
-        const isNew = !observed.has(observation.officialId);
-        if (isNew) {
+        const unseen = !observed.has(observation.officialId);
+        if (unseen) {
           observed.add(observation.officialId);
           changed = true;
         }
-        return { ...observation, isNew };
+        return { ...observation, isNew: unseen && !firstLoad };
       });
       if (changed) save();
       return marked;
@@ -655,28 +671,34 @@ function publishedWorkHistory(feed) {
 }
 
 export function normalizeWorksFeed(feed, now = Date.now(), tracker = createWorksTracker()) {
-  const rows = feed?.observations ?? feed?.data?.observations ?? feed?.data ?? [];
-  const observations = (Array.isArray(rows) ? rows : []).flatMap((row) => {
+  const source = feed?.source ?? WORKS_CANONICAL_SOURCE;
+  const rows = feed?.observations ?? feed?.data?.observations ?? feed?.data;
+  // Sin lista, o con filas que no se reconocen, la fuente ha fallado: no es que no haya obras.
+  const unavailable = { ...createWorksLayerResult(null, now), source };
+  if (!Array.isArray(rows)) return unavailable;
+  const observations = rows.flatMap((row) => {
     const observation = normalizeWorkObservation(row);
     return observation ? [observation] : [];
   });
+  if (rows.length && !observations.length) return unavailable;
   const history = publishedWorkHistory(feed);
-  const marked = tracker.mark(observations);
-  tracker.mark(history);
+  const marked = tracker.mark(observations, source);
+  tracker.mark(history, source);
   return createWorksLayerResult({
     observations: marked,
     history,
     publishedAt: feed?.publishedAt ?? feed?.published_at ?? feed?.updatedAt ?? null,
-    source: feed?.source ?? WORKS_CANONICAL_SOURCE
+    source
   }, now);
 }
 
+// Una obra es de los Barrios que publica la fuente y del que contiene su posición. Sin ninguno de los dos no se le atribuye Barrio.
 export function filterWorksObservationsByBarrio(result, barrio) {
   if (!barrio?.geometry) return { ...result, observations: [] };
   return {
     ...result,
-    observations: (result?.observations ?? []).filter(({ longitude, latitude }) =>
-      longitude === null || latitude === null || pointInBarrio([longitude, latitude], barrio))
+    observations: (result?.observations ?? []).filter(({ longitude, latitude, barrioIds }) =>
+      barrioIds?.includes(barrio.id) || Number.isFinite(longitude) && Number.isFinite(latitude) && pointInBarrio([longitude, latitude], barrio))
   };
 }
 
@@ -749,10 +771,12 @@ const csvColumns = {
   works: [
     ["officialId", "Identificador oficial"],
     ["location", "Ubicación"],
+    ["title", "Título"],
     ["description", "Descripción"],
     ["startDate", "Fecha de inicio"],
     ["endDate", "Fecha de fin"],
     ["impacts", "Afectación"],
+    ["url", "Ficha oficial"],
     ["observedAt", "Hora observada por la fuente"],
     ["publishedAt", "Hora publicada"],
     ["capturedAt", "Hora de captura (interna)"]

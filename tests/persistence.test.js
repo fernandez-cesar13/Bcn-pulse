@@ -78,7 +78,6 @@ test("una obra observada no se marca como Obra nueva si reaparece tras reiniciar
       source: "fuente oficial de obras",
       data: [{ id: "obra-1", descripcion: "Pavimento" }]
     }, Date.parse("2026-01-02T10:00:00Z"), first);
-    assert.equal(seen.observations[0].isNew, true);
     assert.equal(seen.observations[0].officialId, "obra-1");
 
     secondStore = createSQLiteStateStore(filename, "works");
@@ -147,7 +146,7 @@ test("una obra vista en el histórico publicado no es Obra nueva si reaparece tr
   try {
     firstStore = createSQLiteStateStore(filename, "works");
     const first = createWorksTracker(new Set(), { persistence: firstStore });
-    const seen = normalizeWorksFeed({
+    normalizeWorksFeed({
       publishedAt: "2026-01-02T10:00:00Z",
       source: "fuente oficial de obras",
       history: [
@@ -156,7 +155,6 @@ test("una obra vista en el histórico publicado no es Obra nueva si reaparece tr
       ],
       data: [{ id: "obra-actual", descripcion: "Pavimento" }]
     }, Date.parse("2026-01-02T10:00:00Z"), first);
-    assert.equal(seen.observations[0].isNew, true);
 
     secondStore = createSQLiteStateStore(filename, "works");
     const second = createWorksTracker(new Set(), { persistence: secondStore });
@@ -261,17 +259,33 @@ test("tras reiniciar, la ingesta no crea una Obra nueva falsa ni otra alerta, y 
       condition: ALERT_CONDITIONS.WORKS_NEW
     });
     first.alertService.verifyEmail(first.alertService.pendingVerificationTokens()[0]);
+    const initial = await ingestObservedWorks({
+      feed: {
+        source: "fuente oficial de obras",
+        publishedAt: "2026-01-02T09:00:00Z",
+        data: [{ id: "obra-0", barrioIds: [barrios[0].id] }, { id: "obra-00", barrioIds: [barrios[0].id] }]
+      },
+      now: now.getTime(),
+      tracker: first.tracker,
+      historicalStore: first.historicalStore,
+      alertService: first.alertService,
+      capturedAt: "2026-01-02T09:01:00Z"
+    });
+    assert.equal(initial.observations.some(({ isNew }) => isNew), false);
+    assert.equal(sent.filter((message) => message.kind === "alert").length, 0);
+
     const seen = await ingestObservedWorks({
       feed: {
         source: "fuente oficial de obras",
         publishedAt: "2026-01-02T10:00:00Z",
         history: [{
           codi: "obra-1",
+          barrioIds: [barrios[0].id],
           descripcion: "Pavimento anterior",
           publishedAt: "2026-01-01T10:00:00Z",
           limitaciones: "sin geometría publicada"
         }],
-        data: [{ id: "obra-1", descripcion: "Pavimento", fecha_inicio: "2026-01-03" }]
+        data: [{ id: "obra-1", barrioIds: [barrios[0].id], descripcion: "Pavimento", fecha_inicio: "2026-01-03" }]
       },
       now: now.getTime(),
       tracker: first.tracker,
@@ -310,7 +324,7 @@ test("tras reiniciar, la ingesta no crea una Obra nueva falsa ni otra alerta, y 
       feed: {
         source: "fuente oficial de obras",
         publishedAt: "2026-01-03T12:00:00Z",
-        data: [{ id: "obra-2", descripcion: "Pavimento", direccion: "Carrer de Mallorca, 100" }]
+        data: [{ id: "obra-2", barrioIds: [barrios[0].id], descripcion: "Pavimento", direccion: "Carrer de Mallorca, 100" }]
       },
       now: now.getTime(),
       tracker: second.tracker,
@@ -383,4 +397,22 @@ test("el histórico capturado sobrevive a una nueva instancia y conserva su proc
     secondStore?.close();
     await rm(filename, { force: true });
   }
+});
+
+test("un correo que no sale no impide mostrar las obras", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const alertService = createAlertService({ sendEmail: ({ kind }) => { if (kind === "alert") throw new Error("SMTP caído"); } });
+  await alertService.requestAlert({ email: "ana@example.com", barrioId: barrios[0].id, condition: ALERT_CONDITIONS.WORKS_NEW });
+  alertService.verifyEmail(alertService.pendingVerificationTokens()[0]);
+  const tracker = createWorksTracker();
+  const load = (...ids) => ingestObservedWorks({
+    feed: { publishedAt: "2026-01-02T10:00:00Z", data: ids.map((id) => ({ id, barrioIds: [barrios[0].id] })) },
+    now: Date.parse("2026-01-02T10:00:00Z"), tracker, alertService
+  });
+  await load("obra-1");
+
+  const result = await load("obra-1", "obra-2");
+
+  assert.deepEqual(result.observations.map(({ officialId, isNew }) => [officialId, isNew]), [["obra-1", false], ["obra-2", true]]);
+  assert.equal(console.error.mock.callCount(), 1);
 });
