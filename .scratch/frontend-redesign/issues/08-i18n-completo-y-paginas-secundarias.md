@@ -23,3 +23,11 @@
 ## Comments
 
 Revisado el 2026-12-14: el código está hecho (d48c3ca y ca1099d; `tests/i18n.test.js` y `tests/app-shell.test.js`). No se cierra porque no consta la comprobación manual en catalán y en castellano.
+
+Comprobación manual del 2026-12-14: la hizo Claude en Chrome y Cesar la aceptó como la comprobación manual de este ticket.
+
+- En catalán y en castellano: las cuatro pestañas del barrio, la ficha de una estación de aire, la leyenda y los controles del mapa, Metodología, baja y reactivación (con un enlace no válido). Escritorio y, salvo la página de baja, ancho de móvil (372 px, iframe).
+- Encontró textos propios en castellano dentro de la versión catalana (limitaciones de los datos, estados del histórico, nombres que faltan); corregidos en 8cf2293. La afectación de las obras se corrigió en e3e7f3e.
+- Contraste: los marcadores y los Tramos de fuera del barrio elegido ya no usan transparencia (e3e7f3e y el commit siguiente).
+- Sin probar: Firefox, un móvil real, un lector de pantalla, y la baja o la reactivación con un enlace válido.
+- El texto de los gráficos SVG queda para el ticket 09.
