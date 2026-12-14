@@ -814,15 +814,16 @@ details.fold .form { margin-top: 4px; }
 
 .export-actions .button { flex: 1 1 auto; }
 
-.export-preview { overflow: auto; }
-
-.export-preview svg {
-  display: block;
-  width: 100%;
-  height: auto;
-  background: var(--surface);
+/* La imagen se ve a tamaño natural, para que sus textos se lean, y se desplaza dentro de la caja.
+   Con la altura limitada, la barra horizontal queda a la vista aunque la imagen sea muy larga. */
+.export-preview {
+  overflow: auto;
+  max-height: 60vh;
   border: 1px solid var(--line);
 }
+
+.export-preview:empty { display: none; }
+.export-preview > svg { display: block; }
 
 /* ---------- Mapa ---------- */
 /* El mapa ocupa toda su zona; el zoom y el desplazamiento cambian el viewBox (public/app.js). */

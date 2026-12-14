@@ -821,6 +821,13 @@ const CHART_WIDTH = 520;
 const CHART_HEIGHT = 140;
 const CHART_PADDING = 18;
 const CHART_GAP_MS = 60 * 60 * 1000;
+// La imagen exportada se ve a tamaño natural: ningún texto suyo puede medir menos de 12 px.
+const IMAGE_WIDTH = 900;
+const IMAGE_MARGIN = 24;
+const IMAGE_CONTENT_WIDTH = IMAGE_WIDTH - IMAGE_MARGIN * 2;
+const IMAGE_TEXT_ATTRIBUTES = `font-family="Arial,sans-serif" fill="#17211b"`;
+const IMAGE_FONT_SIZE = 14;
+const WORKS_CAPTION_SIZE = 12;
 // Capas con gráfico; sus nombres y unidades vienen de i18n.js (chip.<capa> y chart.units.<capa>).
 const CHART_LAYERS = Object.freeze(["bicing", "air", "traffic", "works"]);
 
@@ -847,6 +854,52 @@ function unescapeXml(value) {
     .replaceAll("&lt;", "<")
     .replaceAll("&amp;", "&");
 }
+
+// Anchura de un carácter en Arial, en em y redondeada al alza: en Node no se puede medir el texto.
+function characterEm(character) {
+  if (/[ijl.,:;'|!()[\]\/ ·ftIr-]/.test(character)) return 0.34;
+  if (/[a-z0-9áéíóúàèòïüñç]/.test(character)) return character === "m" ? 0.84 : character === "w" ? 0.73 : 0.56;
+  if (/[A-ZÁÉÍÓÚÀÈÒÏÜÑÇ]/.test(character)) return character === "W" ? 0.95 : character === "M" ? 0.84 : 0.78;
+  return 1.02;
+}
+
+// Parte un texto en líneas que caben en el ancho dado. Oculta antes los datos personales: un correo partido en dos no se reconocería.
+function wrapChartText(text, width, fontSize) {
+  const lines = [];
+  let line = "";
+  let used = 0;
+  const widthOf = (value) => [...value].reduce((total, character) => total + characterEm(character), 0) * fontSize;
+  for (const word of redactPersonalData(text).split(/\s+/).filter(Boolean)) {
+    const wordWidth = widthOf(word);
+    const gap = line ? widthOf(" ") : 0;
+    if (line && used + gap + wordWidth > width) {
+      lines.push(line);
+      line = "";
+      used = 0;
+    } else if (line) {
+      line += " ";
+      used += gap;
+    }
+    if (wordWidth <= width) {
+      line += word;
+      used += wordWidth;
+      continue;
+    }
+    for (const character of word) {
+      const characterWidth = widthOf(character);
+      if (used + characterWidth > width) {
+        lines.push(line);
+        line = "";
+        used = 0;
+      }
+      line += character;
+      used += characterWidth;
+    }
+  }
+  return line ? [...lines, line] : lines;
+}
+
+const chartSvgOpen = (width, height, label) => `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(label)}">`;
 
 function chartUnits(layer, history, t) {
   const numeric = layer === "air" && (history?.series ?? []).some((series) => series.points.some((point) => Number.isFinite(chartNumber(point.value))));
@@ -973,12 +1026,15 @@ function renderNumericChart(history, t) {
       ...circles
     ];
   }));
-  return `<svg viewBox="0 0 ${CHART_WIDTH} ${CHART_HEIGHT}" role="img" aria-label="${escapeXml(t("chart.numericLabel"))}"><line x1="${CHART_PADDING}" y1="${CHART_HEIGHT - CHART_PADDING}" x2="${CHART_WIDTH - CHART_PADDING}" y2="${CHART_HEIGHT - CHART_PADDING}" stroke="#dce2d9"/>${marks.join("")}</svg>`;
+  return `${chartSvgOpen(CHART_WIDTH, CHART_HEIGHT, t("chart.numericLabel"))}<line x1="${CHART_PADDING}" y1="${CHART_HEIGHT - CHART_PADDING}" x2="${CHART_WIDTH - CHART_PADDING}" y2="${CHART_HEIGHT - CHART_PADDING}" stroke="#dce2d9"/>${marks.join("")}</svg>`;
 }
 
-function renderCategoricalChart(history, t) {
-  const left = 92;
-  const right = 18;
+// El histórico encoge el SVG al ancho del panel: su lienzo es estrecho para que los estados no bajen de 12 px en pantalla.
+// Los puntos son más pequeños ahí para que no tapen los huecos.
+const PANEL_TRAFFIC_LAYOUT = Object.freeze({ width: 320, left: 118, right: 8, labelSize: 16, pointRadius: 1.5 });
+const IMAGE_TRAFFIC_LAYOUT = Object.freeze({ width: CHART_WIDTH, left: 92, right: 18, labelSize: 12, pointRadius: 2.5 });
+
+function renderCategoricalChart(history, t, { width, left, right, labelSize, pointRadius }) {
   const lanes = ["fluido", "denso", "congestionado", "cortado"];
   const dates = history.series.flatMap((series) => series.points.map((point) => Date.parse(point.publishedAt ?? ""))).filter(Number.isFinite);
   if (!dates.length) return `<div class="history-empty">${escapeXml(t("chart.undated"))}</div>`;
@@ -997,8 +1053,8 @@ function renderCategoricalChart(history, t) {
       const time = Date.parse(point.publishedAt ?? "");
       const previousTime = index ? Date.parse(series.points[index - 1].publishedAt ?? "") : time;
       if (y === null || !Number.isFinite(time)) return;
-      const x = Math.round(left + (time - first) / (last - first) * (CHART_WIDTH - left - right));
-      circles.push(`<circle cx="${x}" cy="${y}" r="2.5" fill="#c2452d"/>`);
+      const x = Math.round(left + (time - first) / (last - first) * (width - left - right));
+      circles.push(`<circle cx="${x}" cy="${y}" r="${pointRadius}" fill="#c2452d"/>`);
       if (Number.isFinite(previousTime) && time - previousTime > CHART_GAP_MS) {
         if (segment.length > 1) segments.push(segment.join(" "));
         segment = [`${x},${y}`];
@@ -1012,9 +1068,9 @@ function renderCategoricalChart(history, t) {
       ...circles
     ];
   });
-  const labels = lanes.map((lane, index) => `<text x="4" y="${22 + index * 31}" font-size="9">${escapeXml(t(`traffic.${lane}`))}</text>`).join("");
-  const guides = lanes.map((_, index) => `<line x1="${left}" y1="${18 + index * 31}" x2="${CHART_WIDTH - right}" y2="${18 + index * 31}" stroke="#dce2d9"/>`).join("");
-  return `<svg viewBox="0 0 ${CHART_WIDTH} ${CHART_HEIGHT}" role="img" aria-label="${escapeXml(t("chart.trafficLabel"))}">${labels}${guides}${marks.join("")}</svg>`;
+  const labels = lanes.map((lane, index) => `<text x="4" y="${22 + index * 31}" font-size="${labelSize}">${escapeXml(t(`traffic.${lane}`))}</text>`).join("");
+  const guides = lanes.map((_, index) => `<line x1="${left}" y1="${18 + index * 31}" x2="${width - right}" y2="${18 + index * 31}" stroke="#dce2d9"/>`).join("");
+  return `${chartSvgOpen(width, CHART_HEIGHT, t("chart.trafficLabel"))}${labels}${guides}${marks.join("")}</svg>`;
 }
 
 function renderWorksTimeline(history, t) {
@@ -1033,29 +1089,39 @@ function renderWorksTimeline(history, t) {
     const x = Math.round(left + (event.time - first) / (last - first) * (CHART_WIDTH - left - right));
     return `<circle cx="${x}" cy="${axisY}" r="4" fill="#73934d"/>`;
   });
-  const captions = events.map((event, index) => `<text x="24" y="${70 + index * 18}" font-size="11">${escapeXml(t("chart.worksEvent", { label: event.label, published: event.publishedAt, value: event.value ?? t("history.workChange") }))}</text>`);
-  const height = 78 + events.length * 18;
-  return `<svg viewBox="0 0 ${CHART_WIDTH} ${height}" role="img" aria-label="${escapeXml(t("chart.worksLabel"))}"><line x1="${left}" y1="${axisY}" x2="${CHART_WIDTH - right}" y2="${axisY}" stroke="#dce2d9"/>${circles.join("")}${captions.join("")}</svg>`;
+  const captionLines = events.flatMap((event) => wrapChartText(
+    t("chart.worksEvent", { label: event.label, published: event.publishedAt, value: event.value ?? t("history.workChange") }),
+    IMAGE_CONTENT_WIDTH - left,
+    WORKS_CAPTION_SIZE
+  ));
+  const captions = captionLines.map((line, index) => `<text x="${left}" y="${70 + index * 18}" font-size="${WORKS_CAPTION_SIZE}">${escapeXml(line)}</text>`);
+  const height = 78 + captionLines.length * 18;
+  return `${chartSvgOpen(IMAGE_CONTENT_WIDTH, height, t("chart.worksLabel"))}<line x1="${left}" y1="${axisY}" x2="${CHART_WIDTH - right}" y2="${axisY}" stroke="#dce2d9"/>${circles.join("")}${captions.join("")}</svg>`;
+}
+
+// El gráfico de una Capa; el de tráfico, con las medidas del sitio donde se muestra.
+function renderChart(history, t, trafficLayout) {
+  if (history.layer === "works") return renderWorksTimeline(history, t);
+  if (!history.series.length) return "";
+  if (history.layer === "traffic") return renderCategoricalChart(history, t, trafficLayout);
+  return renderNumericChart(history, t);
 }
 
 // El gráfico del histórico, con sus textos en el idioma dado (castellano si no se indica).
+// Las obras no tienen gráfico ahí: el panel las muestra como una lista de cambios.
 export function renderHistoryChart(history, language = "es") {
-  if (!history?.series?.length) return "";
-  if (history.layer === "works") return "";
-  const t = chartTranslator(language);
-  if (history.layer === "traffic") return renderCategoricalChart(history, t);
-  return renderNumericChart(history, t);
+  if (!history?.series?.length || history.layer === "works") return "";
+  return renderChart(history, chartTranslator(language), PANEL_TRAFFIC_LAYOUT);
 }
 
 export function buildChartImage({ barrio, layer, history, element = null, elementLabel = null, from = null, to = null, language = "es" } = {}) {
   if (!CHART_LAYERS.includes(layer)) throw new Error("Unknown layer");
   const t = chartTranslator(language);
   const filtered = filterChartHistory(history ?? { series: [] }, { barrio, element, from, to });
-  const plot = layer === "works" ? renderWorksTimeline(filtered, t) : renderHistoryChart({ ...filtered, layer }, language);
+  const plot = renderChart({ ...filtered, layer }, t, IMAGE_TRAFFIC_LAYOUT);
   const chart = plot.startsWith("<svg") ? plot : "";
   const plotNote = plot.startsWith("<div") ? unescapeXml(plot.replace(/<[^>]+>/g, "")) : "";
-  const eventCount = filtered.series.reduce((total, series) => total + series.points.length, 0);
-  const chartHeight = layer === "works" ? 78 + eventCount * 18 : CHART_HEIGHT;
+  const chartHeight = Number(chart.match(/ height="(\d+)"/)?.[1] ?? 0);
   const lines = [
     `BCN Pulse · ${barrio?.name ?? t("chart.barrioMissing")}`,
     t("chart.layer", { name: t(`chip.${layer}`) }),
@@ -1082,7 +1148,8 @@ export function buildChartImage({ barrio, layer, history, element = null, elemen
       : [translateDataText(series.label, language)]),
     ...(!filtered.hasHistory ? [element ? t("chart.elementEmpty") : t("history.layerEmpty")] : [])
   ];
-  const text = lines.map((line, index) => `<text x="24" y="${32 + index * 20}">${escapeXml(line)}</text>`).join("");
-  const height = 56 + lines.length * 20 + chartHeight;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="900" height="${height}" viewBox="0 0 900 ${height}" role="img" aria-label="${escapeXml(t("export.preview"))}"><rect width="100%" height="100%" fill="#f7f8f3"/><g font-family="Arial,sans-serif" font-size="14" fill="#17211b">${text}</g><g transform="translate(24, ${40 + lines.length * 20})">${chart}</g></svg>`;
+  const textLines = lines.flatMap((line) => wrapChartText(line, IMAGE_CONTENT_WIDTH, IMAGE_FONT_SIZE));
+  const text = textLines.map((line, index) => `<text x="${IMAGE_MARGIN}" y="${32 + index * 20}">${escapeXml(line)}</text>`).join("");
+  const height = 56 + textLines.length * 20 + chartHeight;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${IMAGE_WIDTH}" height="${height}" viewBox="0 0 ${IMAGE_WIDTH} ${height}" role="img" aria-label="${escapeXml(t("export.preview"))}"><rect width="100%" height="100%" fill="#f7f8f3"/><g ${IMAGE_TEXT_ATTRIBUTES} font-size="${IMAGE_FONT_SIZE}">${text}</g><g transform="translate(${IMAGE_MARGIN}, ${40 + textLines.length * 20})" ${IMAGE_TEXT_ATTRIBUTES}>${chart}</g></svg>`;
 }

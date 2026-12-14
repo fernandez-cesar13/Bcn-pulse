@@ -18,6 +18,12 @@ test("el texto base mide 16 px y ningún texto baja de 12 px", () => {
   assert.deepEqual(sizes.filter((size) => size < 12), []);
 });
 
+test("la vista previa de la imagen no se encoge: se desplaza dentro de su caja, también con el teclado", () => {
+  assert.doesNotMatch(styles, /\.export-preview(?: >)? svg\s*\{[^}]*(?:width|height):/);
+  assert.match(styles, /\.export-preview\s*\{[^}]*overflow:\s*auto/);
+  assert.match(page, /<div id="export-preview"[^>]*tabindex="0"/);
+});
+
 test("las animaciones se reducen cuando el sistema lo pide", () => {
   assert.match(styles, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
 });

@@ -160,7 +160,7 @@ test("la imagen de tráfico usa los carriles del gráfico categórico y el Tramo
   assert.match(image, /Unidades: estado categórico/);
   assert.match(image, /Procedencia: fuente oficial de tráfico/);
   assert.match(image, /polyline[^>]*points="92,18 502,49"/);
-  assert.match(renderHistoryChart({ ...history, series: [history.series[0]] }), /points="92,18 502,49"/);
+  assert.match(renderHistoryChart({ ...history, series: [history.series[0]] }), /points="118,18 312,49"/);
   assert.doesNotMatch(image, /Tramo ajeno|2026-01-02T15:00:00Z/);
 });
 
@@ -473,4 +473,144 @@ test("las series de la imagen se distinguen del fondo con un contraste de al men
     assert.ok(marks.length > 0);
     assert.deepEqual(marks.filter((color) => (background + 0.05) / (luminance(color) + 0.05) < 3), []);
   }
+});
+
+// Anchura de "Congestionado" en Arial, en em: el estado más largo en los dos idiomas.
+const LONGEST_STATE_EM = 6.73;
+
+function trafficHistory() {
+  return {
+    barrio,
+    layer: "traffic",
+    hasHistory: true,
+    series: [{ identity: "t-1", label: "Tramo 1", points: [
+      { publishedAt: "2026-01-02T10:00:00Z", value: "fluido", limitations: [] },
+      { publishedAt: "2026-01-02T10:30:00Z", value: "denso", limitations: [] }
+    ] }],
+    gaps: [],
+    provenance: { source: "fuente oficial de tráfico", publishedAt: "2026-01-02T10:30:00Z", limitations: [] }
+  };
+}
+
+function stateLabels(svg) {
+  return [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="([\d.]+)">(?:Fluido|Fluid|Denso|Dens|Congestionado|Congestionat|Cortado|Tallat)</g)]
+    .map(([, x, y, size]) => ({ x: Number(x), y: Number(y), size: Number(size) }));
+}
+
+for (const language of ["es", "ca"]) {
+  test(`los estados del gráfico de tráfico del histórico se leen en el panel y en el móvil (${language})`, () => {
+    const svg = renderHistoryChart(trafficHistory(), language);
+    const [, width, height] = svg.match(/viewBox="0 0 (\d+) (\d+)"/).map(Number);
+    const labels = stateLabels(svg);
+    const laneStart = Number(svg.match(/<line x1="(\d+)"/)[1]);
+
+    assert.equal(labels.length, 4);
+    // Ancho del gráfico, a la baja: 320 px en escritorio, 290 px con una pantalla de 390 y 243 px con una de 320; alto, 148 px.
+    for (const available of [320, 290, 243]) {
+      const scale = Math.min(available / width, 148 / height);
+      for (const label of labels) assert.ok(label.size * scale >= 12, `${label.size * scale} px con ${available} px de ancho`);
+    }
+    for (const label of labels) assert.ok(label.x + label.size * LONGEST_STATE_EM < laneStart);
+    labels.slice(1).forEach((label, index) => assert.ok(label.y - labels[index].y >= label.size * 1.2));
+  });
+}
+
+// Un texto de la imagen con su posición absoluta, su tamaño de letra y el ancho que le queda hasta el borde.
+function imageTexts(image) {
+  const [, width, height] = image.match(/^<svg[^>]* width="(\d+)" height="(\d+)"/).map(Number);
+  const chartAt = image.indexOf('<g transform="translate(');
+  const [left, top] = image.slice(chartAt).match(/translate\((\d+), (\d+)\)/).slice(1).map(Number);
+  return [...image.matchAll(/<text x="(\d+)" y="(\d+)"(?: font-size="(\d+)")?>([^<]*)</g)].map((match) => {
+    const inChart = match.index > chartAt;
+    const x = Number(match[1]) + (inChart ? left : 0);
+    const y = Number(match[2]) + (inChart ? top : 0);
+    return { text: match[4], size: Number(match[3] ?? 14), x, y, room: width - x, inside: y < height };
+  });
+}
+
+const layerValues = { bicing: { mechanicalBikes: 2, electricBikes: 1, docksAvailable: 4 }, air: "regular", traffic: "congestionado", works: "Fase 1" };
+
+function longHistory(layer, text) {
+  return {
+    barrio, layer, hasHistory: true, gaps: [],
+    series: [{ identity: "x", label: text, points: [
+      { publishedAt: "2026-01-02T10:00:00Z", value: layerValues[layer], limitations: [text] },
+      { publishedAt: "2026-01-02T10:30:00Z", value: layerValues[layer], limitations: [] }
+    ] }],
+    provenance: { source: "https://opendata-ajuntament.barcelona.cat/data/ca/dataset/trams", publishedAt: "2026-01-02T10:30:00Z", limitations: [] }
+  };
+}
+
+for (const layer of ["bicing", "air", "traffic", "works"]) {
+  for (const language of ["es", "ca"]) {
+    test(`ningún texto de la imagen baja de 12 px, se corta ni se solapa (${layer}, ${language})`, () => {
+      const words = Array.from({ length: 60 }, (_, index) => `palabra${index}`);
+      const image = buildChartImage({ barrio, layer, history: longHistory(layer, words.join(" ")), language });
+      const texts = imageTexts(image);
+
+      assert.deepEqual(texts.filter(({ size }) => size < 12), []);
+      assert.deepEqual(texts.filter(({ inside }) => !inside), []);
+      // Arial en minúsculas no baja de 0,5 em de media: con más letras, la línea se saldría de la imagen.
+      assert.deepEqual(texts.filter(({ text, size, room }) => text.length * size * 0.5 > room), []);
+      const ys = texts.map(({ y }) => y);
+      ys.slice(1).forEach((y, index) => assert.ok(y - ys[index] >= texts[index + 1].size * 1.2, `${ys[index]} → ${y}`));
+      // Partir la línea no pierde nada: la limitación sigue entera y en orden.
+      assert.ok(texts.map(({ text }) => text).join(" ").includes(words.join(" ")));
+    });
+  }
+}
+
+test("una palabra más ancha que la imagen se parte en vez de salirse", () => {
+  // La W de Arial mide 0,944 em, la letra latina más ancha.
+  const wide = "W".repeat(200);
+  for (const layer of ["air", "works"]) {
+    const texts = imageTexts(buildChartImage({ barrio, layer, history: longHistory(layer, wide) }));
+    assert.deepEqual(texts.filter(({ text, size, room }) => /^W+$/.test(text) && text.length * size * 0.944 > room), []);
+    assert.ok(texts.map(({ text }) => text).join("").includes(wide));
+  }
+});
+
+test("los estados del tráfico no pisan los carriles de la imagen", () => {
+  const image = buildChartImage({ barrio, layer: "traffic", history: trafficHistory() });
+  const labels = stateLabels(image);
+  const laneStart = Number(image.match(/<line x1="(\d+)"/)[1]);
+  assert.equal(labels.length, 4);
+  for (const label of labels) assert.ok(label.x + label.size * LONGEST_STATE_EM < laneStart);
+});
+
+test("el gráfico de la imagen declara su tamaño, se ve entero y queda debajo de los textos", () => {
+  for (const layer of ["bicing", "traffic", "works"]) {
+    const image = buildChartImage({ barrio, layer, history: longHistory(layer, "Elemento") });
+    const [, width, height] = image.match(/^<svg[^>]* width="(\d+)" height="(\d+)"/).map(Number);
+    const [, left, top, chartWidth, chartHeight, boxWidth, boxHeight] = image
+      .match(/translate\((\d+), (\d+)\)"[^>]*><svg width="(\d+)" height="(\d+)" viewBox="0 0 (\d+) (\d+)"/).map(Number);
+    assert.deepEqual([chartWidth, chartHeight], [boxWidth, boxHeight]);
+    assert.ok(left + chartWidth <= width && top + chartHeight <= height);
+    const header = image.slice(0, image.indexOf('<g transform="translate('));
+    assert.ok(Math.max(...[...header.matchAll(/<text x="\d+" y="(\d+)"/g)].map((match) => Number(match[1]))) < top);
+  }
+});
+
+test("un correo largo se oculta entero aunque la línea se parta", () => {
+  const email = `${"a".repeat(150)}@example.com`;
+  for (const layer of ["air", "works"]) {
+    const image = buildChartImage({ barrio, layer, history: longHistory(layer, `aviso ${email} fin`) });
+    assert.match(image, /aviso \[dato personal omitido\] fin/);
+    assert.doesNotMatch(image, /aaaa|example\.com/);
+  }
+});
+
+test("un hueco de dos horas en tres días de tráfico se sigue viendo en el histórico", () => {
+  const start = Date.parse("2026-01-02T00:00:00Z");
+  const quarterHour = 15 * 60 * 1000;
+  const gapStart = 100;
+  const points = Array.from({ length: 289 }, (_, index) => index)
+    .filter((index) => index <= gapStart || index >= gapStart + 8)
+    .map((index) => ({ publishedAt: new Date(start + index * quarterHour).toISOString(), value: "fluido" }));
+  const svg = renderHistoryChart({ layer: "traffic", series: [{ identity: "t-1", label: "Tramo 1", points }] });
+  const circles = [...svg.matchAll(/<circle cx="(\d+)" cy="\d+" r="([\d.]+)"/g)].map(([, cx, radius]) => ({ cx: Number(cx), radius: Number(radius) }));
+
+  assert.equal((svg.match(/<polyline/g) ?? []).length, 2);
+  const clear = circles[gapStart + 1].cx - circles[gapStart].cx - circles[gapStart].radius * 2;
+  assert.ok(clear >= 2, `quedan ${clear} unidades entre los puntos del hueco`);
 });
