@@ -40,7 +40,7 @@ function airItem(station, t, language) {
 }
 
 const LAYER_CONTENT = {
-  works(data, t) {
+  works(data, t, language) {
     const missing = t("card.notPublished");
     return {
       main: t("card.works.main", { count: data.items.length }),
@@ -50,7 +50,7 @@ const LAYER_CONTENT = {
           work.isNew ? t("legend.worksNew") : null,
           work.description ?? t("card.works.descriptionMissing"),
           t("card.works.dates", { start: work.startDate ?? missing, end: work.endDate ?? missing }),
-          t("card.works.impact", { impact: work.impacts?.length ? work.impacts.join(" · ") : missing })
+          t("card.works.impact", { impact: work.impacts?.length ? work.impacts.map((impact) => translateDataText(impact, language)).join(" · ") : missing })
         ].filter(Boolean).join(" · "),
         observation: work
       }))

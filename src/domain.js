@@ -557,7 +557,9 @@ function normalizeWorkImpacts(value) {
   if (!text) return [];
   const road = text.includes("calzada") || text.includes("calçada") || text.includes("road");
   const sidewalk = text.includes("acera") || text.includes("vorera") || text.includes("sidewalk");
-  return road && sidewalk ? ["ambas"] : road ? ["calzada"] : sidewalk ? ["acera"] : [];
+  if (road && sidewalk) return [translate("es", "data.impactBoth")];
+  if (road) return [translate("es", "data.impactRoad")];
+  return sidewalk ? [translate("es", "data.impactSidewalk")] : [];
 }
 
 function listedLimitations(value) {

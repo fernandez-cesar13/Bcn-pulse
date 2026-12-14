@@ -72,3 +72,17 @@ test("la imagen exportada en catalán traduce las limitaciones; el CSV mantiene 
   assert.match(image, /Limitacions: PM10, PM2,5 i O₃ horaris no classifiquen/);
   assert.match(buildLayerCsv({ layer: "air", result: air, barrio: novaEsquerra }), /PM10, PM2,5 y O₃ horarios no clasifican/);
 });
+
+test("la afectación de una obra se lee en el idioma elegido en la tarjeta y en la ficha", () => {
+  const worksWith = (impact) => normalizeWorksFeed({ publishedAt: "2026-12-14T05:00:00Z", data: [{ id: "O-1", latitude: 41.1, longitude: 2.1, impact }] }, now);
+  const impactRow = (works, label, language) =>
+    describeElementDetail({ layer: "works", observation: works.observations[0], result: works, barrio, language }).rows.find((row) => row.label === label).value;
+
+  for (const [impact, ca, es] of [["calzada", "calçada", "calzada"], ["acera", "vorera", "acera"], ["calzada y acera", "ambdues", "ambas"]]) {
+    const works = worksWith(impact);
+    assert.match(card("works", works, "ca").items[0].meta, new RegExp(`Afectació: ${ca}$`));
+    assert.match(card("works", works, "es").items[0].meta, new RegExp(`Afectación: ${es}$`));
+    assert.equal(impactRow(works, "Afectació", "ca"), ca);
+    assert.equal(impactRow(works, "Afectación", "es"), es);
+  }
+});

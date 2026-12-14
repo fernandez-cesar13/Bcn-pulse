@@ -65,12 +65,12 @@ const ROWS = {
   traffic: (observation, t) => [
     ["detail.traffic.state", TRAFFIC_STATES.includes(observation.state) ? t(`traffic.${observation.state}`) : null]
   ],
-  works: (observation, t) => [
+  works: (observation, t, language) => [
     ["detail.works.title", observation.title],
     ["detail.works.description", observation.description],
     ["detail.works.start", observation.startDate],
     ["detail.works.end", observation.endDate],
-    ["detail.works.impact", observation.impacts?.length ? observation.impacts.join(" · ") : null],
+    ["detail.works.impact", observation.impacts?.length ? observation.impacts.map((impact) => translateDataText(impact, language)).join(" · ") : null],
     ["detail.works.url", isMissing(observation.url) ? null : t("detail.works.openUrl"), { href: observation.url }]
   ]
 };

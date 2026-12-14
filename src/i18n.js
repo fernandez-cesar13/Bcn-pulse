@@ -249,7 +249,10 @@ export const translations = Object.freeze({
     "data.tramoUnnamed": "Tramo sin nombre",
     "data.workPublishedMissing": "hora publicada no disponible",
     "data.workStartMissing": "fecha de inicio no publicada",
-    "data.workEndMissing": "fecha de fin no publicada"
+    "data.workEndMissing": "fecha de fin no publicada",
+    "data.impactRoad": "calzada",
+    "data.impactSidewalk": "acera",
+    "data.impactBoth": "ambas"
   }),
   ca: Object.freeze({
     "app.title": "BCN Pulse · Barcelona per barris",
@@ -498,7 +501,10 @@ export const translations = Object.freeze({
     "data.tramoUnnamed": "Tram sense nom",
     "data.workPublishedMissing": "hora publicada no disponible",
     "data.workStartMissing": "data d'inici no publicada",
-    "data.workEndMissing": "data de fi no publicada"
+    "data.workEndMissing": "data de fi no publicada",
+    "data.impactRoad": "calçada",
+    "data.impactSidewalk": "vorera",
+    "data.impactBoth": "ambdues"
   })
 });
 

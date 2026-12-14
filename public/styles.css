@@ -691,6 +691,8 @@ details.fold summary {
 
 .element-rows dt { color: var(--muted); }
 .element-rows dd { font-weight: 700; text-align: right; }
+/* El relleno no mueve el texto y lleva el enlace a la ficha oficial al objetivo táctil de 24 px. */
+.element-rows a { padding-block: 3px; }
 
 .element-barrio { margin: 0; font-weight: 650; }
 .element-view .button { justify-self: start; }
@@ -1129,10 +1131,18 @@ details.fold .form { margin-top: 4px; }
 .map-marker:focus-visible { outline: none; }
 .map-marker:focus-visible .marker-shape { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--accent); }
 
-/* Fuera del barrio elegido: atenuado, pero todavía legible y enfocable. */
-.map-marker.is-outside { opacity: .4; }
-.map-marker.is-outside:hover,
-.map-marker.is-outside:focus-visible { opacity: 1; }
+/* Fuera del barrio elegido: atenuado sin transparencia (blanco, con borde y texto del color de la Capa)
+   para que el texto siga en contraste AA. Al pasar por encima, enfocarlo o abrir su ficha se ve relleno. */
+.map-marker.is-outside:not(:hover, :focus-visible, .is-open) .marker-shape {
+  border-color: var(--layer-color);
+  background: #fff;
+  box-shadow: none;
+}
+.map-marker.is-outside:not(:hover, :focus-visible, .is-open) .marker-text { color: var(--layer-color); }
+.map-marker.is-outside.air-regular:not(:hover, :focus-visible, .is-open) .marker-text { color: var(--ink); }
+/* El anillo doble distingue un grupo de una estación suelta, que también queda blanca. */
+.map-marker.is-outside.marker-cluster:not(:hover, :focus-visible, .is-open) .marker-shape { border-style: double; }
+.map-marker.is-outside.marker-cluster:not(:hover, :focus-visible, .is-open) .marker-text { color: var(--muted); }
 
 /* Elemento con la ficha abierta: más grande, con borde de acento, encima del resto y sin atenuar.
    Se distingue del foco, que es un anillo separado por un hueco blanco. */
