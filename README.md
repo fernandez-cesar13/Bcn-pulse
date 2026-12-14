@@ -18,14 +18,14 @@ Es un proyecto de portfolio: el cliente y el [briefing](bcn-pulse-briefing-clien
 
 - **Bicing:** bicis mecánicas, bicis eléctricas y anclajes libres por estación, desde el GBFS oficial. Funciona sin configurar nada.
 - **Calidad del aire:** estaciones de medición, desde Open Data BCN, con su categoría según la tabla ICQA de la Generalitat. Tampoco hay que configurar nada.
-- **Tráfico:** estado de los tramos principales: fluido, denso, congestionado o cortado.
+- **Tráfico:** estado de los tramos principales, desde Open Data BCN: fluido, denso, congestionado o cortado. Funciona sin configurar nada.
 - **Obras:** ubicación, fechas y afectación, indicando qué campos no publica la fuente.
 - **Resumen e histórico** de cada uno de los 73 barrios, con los huecos a la vista.
 - **Alertas por correo** de aire malo u obra nueva, con verificación, un aviso diario como máximo y baja con un clic.
 - **Exportación** de los datos en CSV y del gráfico como imagen.
 - **Catalán y castellano**, también en los gráficos exportados.
 
-Las capas de tráfico y obras necesitan hoy que indiques la URL de su fuente. Sin ella aparecen como no disponibles.
+La capa de obras necesita hoy que indiques la URL de su fuente. Sin ella aparece como no disponible.
 
 ## Arranque en local
 
@@ -60,7 +60,7 @@ fuente oficial → normalizador de la capa → servidor HTTP → mapa SVG en el 
                               SQLite (histórico, alertas, obras vistas)
 ```
 
-- **Un adaptador por capa.** Cada fuente se traduce a un formato común con su procedencia y su hora publicada. La interfaz no conoce los formatos externos. Bicing y aire ya tienen su fuente integrada; las de tráfico y obras están pendientes.
+- **Un adaptador por capa.** Cada fuente se traduce a un formato común con su procedencia y su hora publicada. La interfaz no conoce los formatos externos. Bicing, aire y tráfico ya tienen su fuente integrada; la de obras está pendiente.
 - **Dominio** (`src/domain.js`): normaliza los datos y decide cuándo están desactualizados. La clasificación del aire está en `src/air-quality.js`.
 - **Servidor** (`server.js`): HTTP de Node, sin framework. Si una fuente falla, sirve el último dato válido y lo marca como desactualizado.
 - **Base de datos** (`src/storage.js`): SQLite con `node:sqlite`, en `data/`, fuera de git.
@@ -76,7 +76,7 @@ Licencias consultadas el 14-12-2026 en las fichas oficiales.
 |---|---|---|
 | Bicing | [GBFS de Bicing](https://barcelona.publicbikesystem.net/customer/gbfs/v2/gbfs.json) | El feed no declara ninguna. Los [mismos datos en Open Data BCN](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/estat-estacions-bicing) son CC BY 4.0, pero allí exigen token |
 | Calidad del aire | Open Data BCN: [lecturas](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/qualitat-aire-detall-bcn) y [estaciones](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/qualitat-aire-estacions-bcn) | CC BY 4.0 |
-| Tráfico | [Open Data BCN, estado de los tramos](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/trams) | CC BY 4.0 |
+| Tráfico | Open Data BCN: [estado de los tramos](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/trams) y [relación de tramos](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/transit-relacio-trams) | CC BY 4.0 |
 | Obras | [Open Data BCN, obras](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/obres) | CC BY 4.0 |
 | Límites de los barrios | [Open Data BCN, unidades administrativas](https://opendata-ajuntament.barcelona.cat/data/ca/dataset/20170706-districtes-barris) | CC BY 4.0 |
 
@@ -93,7 +93,8 @@ Yo especifico, orquesto y reviso; los agentes escriben el código. Empecé con O
 
 ## Limitaciones conocidas
 
-- Tráfico y obras no tienen aún una fuente por defecto. Las de la tabla necesitan además un adaptador propio: poner su URL no basta.
+- Obras no tiene aún una fuente por defecto. La de la tabla necesita además un adaptador propio: poner su URL no basta.
+- Los tramos de tráfico sin dato no se dibujan. El 14-12-2026 eran 191 de 532, y otros 5 no tenían geometría publicada.
 - Los datos del aire llegan con algo más de una hora de retraso, el de su fuente.
 - El servidor consulta las fuentes cuando alguien visita la web. Sin visitas no se guarda histórico ni se envían alertas.
 - Los rebotes permanentes de correo todavía no se detectan solos.
